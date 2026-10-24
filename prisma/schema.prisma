@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  SALES
+  FINANCE
+  VIEWER
+}
+
+enum OrderStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+}
+
+model Profile {
+  id           String       @id @db.Uuid
+  email        String
+  name         String       @default("")
+  created_at   DateTime     @default(now()) @db.Timestamptz(3)
+  memberships Membership[]
+  operator     PlatformOperator?
+  @@map("profile")
+}
+
+model PlatformOperator {
+  user_id String @id @db.Uuid
+  user    Profile @relation(fields: [user_id], references: [id], onDelete: Restrict)
+  @@map("platform_operator")
+}
+
+model Company {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String       @unique
+  timezone    String       @default("America/Chihuahua")
+  currency    String       @default("MXN")
+  active      Boolean      @default(true)
+  created_at  DateTime     @default(now()) @db.Timestamptz(3)
+  memberships Membership[]
+  invitations Invitation[]
+  customers   Customer[]
+  products    Product[]
+  orders      Order[]
+  payments    Payment[]
+  reversals   PaymentReversal[]
+  expenses    Expense[]
+  audits      AuditEvent[]
+  @@map("company")
+}
+
+model Membership {
+  id         String   @id @default(uuid()) @db.Uuid
+  company_id String   @db.Uuid
+  user_id    String   @db.Uuid
+  role       Role
+  active     Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  user       Profile  @relation(fields: [user_id], references: [id], onDelete: Restrict)
+  @@unique([company_id, user_id])
+  @@unique([company_id, id])
+  @@index([user_id, active])
+  @@map("membership")
+}
+
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  company_id  String    @db.Uuid
+  email       String
+  role        Role
+  token_hash  String    @unique
+  expires_at  DateTime  @db.Timestamptz(3)
+  accepted_at DateTime? @db.Timestamptz(3)
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamptz(3)
+  company     Company   @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  @@index([company_id, email])
+  @@map("invitation")
+}
+
+model Customer {
+  id         String   @id @default(uuid()) @db.Uuid
+  company_id String   @db.Uuid
+  name       String
+  email      String   @default("")
+  phone      String   @default("")
+  address    String   @default("")
+  notes      String   @default("")
+  active     Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  orders     Order[]
+  @@unique([company_id, id])
+  @@index([company_id, active, name])
+  @@map("customer")
+}
+
+model Product {
+  id                String   @id @default(uuid()) @db.Uuid
+  company_id        String   @db.Uuid
+  name              String
+  sku               String
+  unit              String   @default("pieza")
+  allows_fractional Boolean  @default(false)
+  price_cents       BigInt
+  active            Boolean  @default(true)
+  created_at        DateTime @default(now()) @db.Timestamptz(3)
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  items             OrderItem[]
+  @@unique([company_id, id])
+  @@unique([company_id, sku])
+  @@index([company_id, active, name])
+  @@map("product")
+}
+
+model Order {
+  id              String      @id @default(uuid()) @db.Uuid
+  company_id      String      @db.Uuid
+  customer_id     String      @db.Uuid
+  number          Int
+  status          OrderStatus @default(DRAFT)
+  discount_cents  BigInt      @default(0)
+  shipping_cents  BigInt      @default(0)
+  subtotal_cents  BigInt      @default(0)
+  total_cents     BigInt      @default(0)
+  notes           String      @default("")
+  customer_name   String      @default("")
+  version         Int         @default(0)
+  created_by      String      @db.Uuid
+  created_at      DateTime    @default(now()) @db.Timestamptz(3)
+  confirmed_at    DateTime?   @db.Timestamptz(3)
+  cancelled_at    DateTime?   @db.Timestamptz(3)
+  company         Company     @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  customer        Customer    @relation(fields: [company_id, customer_id], references: [company_id, id], onDelete: Restrict)
+  items           OrderItem[]
+  payments        Payment[]
+  @@unique([company_id, id])
+  @@unique([company_id, number])
+  @@index([company_id, status, confirmed_at])
+  @@map("sales_order")
+}
+
+model OrderItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  company_id     String  @db.Uuid
+  order_id       String  @db.Uuid
+  product_id     String  @db.Uuid
+  product_name   String
+  unit           String
+  quantity_milli BigInt
+  price_cents    BigInt
+  total_cents    BigInt
+  order          Order   @relation(fields: [company_id, order_id], references: [company_id, id], onDelete: Restrict)
+  product        Product @relation(fields: [company_id, product_id], references: [company_id, id], onDelete: Restrict)
+  @@unique([company_id, id])
+  @@index([company_id, order_id])
+  @@map("order_item")
+}
+
+model Payment {
+  id              String    @id @default(uuid()) @db.Uuid
+  company_id      String    @db.Uuid
+  order_id        String    @db.Uuid
+  amount_cents    BigInt
+  method          String
+  reference       String    @default("")
+  paid_at         DateTime  @db.Timestamptz(3)
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(3)
+  idempotency_key String
+  company         Company   @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  order           Order     @relation(fields: [company_id, order_id], references: [company_id, id], onDelete: Restrict)
+  reversal        PaymentReversal?
+  @@unique([company_id, id])
+  @@unique([company_id, idempotency_key])
+  @@index([company_id, paid_at])
+  @@index([company_id, order_id])
+  @@map("payment")
+}
+
+model PaymentReversal {
+  id         String   @id @default(uuid()) @db.Uuid
+  company_id String   @db.Uuid
+  payment_id String   @unique @db.Uuid
+  reason     String
+  created_by String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  payment    Payment  @relation(fields: [company_id, payment_id], references: [company_id, id], onDelete: Restrict)
+  @@unique([company_id, payment_id])
+  @@index([company_id, created_at])
+  @@map("payment_reversal")
+}
+
+model Expense {
+  id              String   @id @default(uuid()) @db.Uuid
+  company_id      String   @db.Uuid
+  concept         String
+  category        String
+  amount_cents    BigInt
+  spent_at        DateTime @db.Timestamptz(3)
+  responsible     String
+  active          Boolean  @default(true)
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(3)
+  company         Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  @@unique([company_id, id])
+  @@index([company_id, spent_at])
+  @@map("expense")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  company_id String   @db.Uuid
+  actor_id   String   @db.Uuid
+  action     String
+  entity_id  String
+  details    Json
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  @@index([company_id, created_at])
+  @@map("audit_event")
+}

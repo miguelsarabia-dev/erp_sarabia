@@ -1,0 +1,61 @@
+# Arquitectura y reglas del MVP
+
+## Límites y dependencias
+
+Una aplicación Next.js y una base PostgreSQL compartida. Los módulos contienen casos de uso de servidor y esquemas Zod. Las acciones verifican al usuario en Supabase Auth y pasan su identidad autenticada al módulo. Prisma sólo se importa desde infraestructura y servicios. `server-only` protege los módulos que manejan datos o secretos.
+
+`requireActor` deduplica la verificación durante cada render mediante React.cache; no comparte identidades entre peticiones. No hay caché persistente de datos privados. `proxy.ts` renueva cookies y marca respuestas privadas. Cada mutación vuelve a autenticar y autorizar; ocultar botones es únicamente una ayuda de interfaz.
+
+## Aislamiento por empresa
+
+1. El cliente selecciona un **slug**, que es un selector sin autoridad.
+2. El servidor verifica el usuario mediante `getUser`; nunca utiliza el objeto de `getSession` para autorizar.
+3. Abre una transacción con `erp_runtime`, comprueba que el rol no sea superusuario ni tenga BYPASSRLS y establece `app.actor_id` localmente.
+4. Resuelve la empresa por slug y la membresía activa; comprueba el permiso solicitado y la empresa activa.
+5. Establece el ID interno verificado en `app.company_id` **con alcance local a esa misma transacción**. Todas las consultas usan su cliente transaccional.
+6. RLS exige empresa seleccionada, membresía vigente y rol permitido. Un contexto ausente devuelve cero filas o deniega escrituras. Las claves foráneas compuestas bloquean relaciones entre empresas.
+
+La aplicación es la frontera que autentica al usuario. Las variables de contexto SQL son una afirmación del servidor confiable; RLS no valida por sí misma un JWT de Supabase en conexiones Prisma. La credencial runtime debe permanecer exclusivamente en el servidor. No existe API de SQL ni acceso del navegador a las tablas. Las consultas SQL especiales están parametrizadas. RLS protege, entre otras cosas, consultas que omitan accidentalmente un filtro de empresa; no protege contra el robo de la propia credencial del servidor.
+
+Las funciones SECURITY DEFINER tienen un propósito acotado, `search_path` vacío y ejecución revocada a PUBLIC: consultar roles sin recursión y aceptar una invitación cuyo hash, correo, vigencia y consumo se verifican. Su propietario debe ser el administrador de migraciones con BYPASSRLS. El operador de plataforma puede crear empresas e invitaciones iniciales y registrar su auditoría; eso no le concede acceso operativo a sus clientes, pedidos o finanzas.
+
+## Relaciones e integridad
+
+| Entidad             | Relación y protección                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Perfil              | UUID de Supabase Auth; FK a `auth.users` cuando ese esquema existe. Borrado restringido para preservar historia.                                          |
+| Empresa y membresía | Membresía única por empresa/usuario; dueño protegido; estado activo consultado en cada operación.                                                         |
+| Invitación          | Correo normalizado, hash SHA-256 del token aleatorio, rol, vencimiento y aceptación única. No se devuelve el token en las listas.                         |
+| Cliente y producto  | Datos privados de empresa; desactivación conserva referencias históricas. SKU único por empresa.                                                          |
+| Pedido y detalle    | Cliente y productos de la misma empresa. Número secuencial por empresa. Detalles guardan nombre, unidad, precio y cantidad históricos.                    |
+| Pago y reverso      | Pago positivo ligado a pedido confirmado. Reverso único por pago; ambos conservan autor y fecha. Sin UPDATE/DELETE para runtime.                          |
+| Gasto y auditoría   | Importe, concepto, categoría y responsable. Correcciones auditadas; desactivar retira el gasto de los reportes. Auditoría sin UPDATE/DELETE para runtime. |
+
+Las claves y autores originales son inmutables. El dueño no puede eliminarse ni cambiarse desde el MVP. Administradores gestionan miembros no dueños y no pueden cambiar su propio acceso. Reactivar una membresía revocada requiere gestión explícita; una invitación no sobrescribe un rol existente.
+
+## Permisos
+
+| Acción                                 | Dueño | Admin | Ventas  | Finanzas | Consulta |
+| -------------------------------------- | ----- | ----- | ------- | -------- | -------- |
+| Leer información operativa y dashboard | Sí    | Sí    | Sí      | Sí       | Sí       |
+| Clientes, productos, pedidos           | Sí    | Sí    | Sí      | Lectura  | Lectura  |
+| Pagos, reversos y gastos               | Sí    | Sí    | Lectura | Sí       | Lectura  |
+| Miembros no dueños e invitaciones      | Sí    | Sí    | No      | No       | No       |
+| Nombre y zona horaria de empresa       | Sí    | No    | No      | No       | No       |
+
+## Dinero, estados y fechas
+
+- MXN exclusivamente; importes BIGINT en centavos. Entradas decimales se convierten por texto, sin Number ni punto flotante.
+- Cantidades en milésimas enteras. Productos enteros exigen múltiplos de 1000. Cantidad positiva y máximo de tres decimales.
+- Línea = precio en centavos × cantidad / 1000, redondeada a centavo con medios hacia arriba. Subtotal = suma de líneas; total = subtotal − descuento fijo + envío. Descuento entre cero y subtotal; envío no negativo. Límite de 9,000,000,000,000 centavos por valor monetario.
+- Pedidos empiezan como borradores; se comprueba la versión para evitar sobrescribir una edición concurrente. La numeración se serializa por empresa. Confirmar fija datos descriptivos y conserva los precios negociados del borrador. Después sólo se permite cancelar, con todos los cobros revertidos. Las restricciones también existen en PostgreSQL.
+- Pagos manuales positivos sólo en pedidos confirmados. Un bloqueo de fila serializa abonos, reversos y cancelaciones del mismo pedido. Una clave de idempotencia impide duplicar una solicitud reintentada. PostgreSQL vuelve a comprobar el saldo.
+- Un reverso corrige una captura errónea. No implica devolución de dinero. Los ingresos del periodo usan la fecha del pago y excluyen los pagos revertidos; las correcciones recalculan el ingreso histórico. No existe tabla de ingresos independiente.
+- Instantes UTC mediante timestamptz. Entradas y presentación usan la zona IANA de la empresa. Rangos incluyen el inicio del primer día local y excluyen el inicio del día siguiente al último.
+- Dashboard: valor y número de pedidos confirmados en el periodo, cobros no revertidos del periodo, gastos activos del periodo y saldo acumulado al cierre. Los gastos corregidos se recalculan; no hay cierres contables ni cálculo de utilidad.
+
+## Evolución y decisiones reservadas
+
+Los sprints aprobados se reflejan en los módulos: base segura → CRM/catálogo → pedidos → finanzas/dashboard → verificación. La moneda inicial y el alcance están cerrados. Los insumos de puesta en marcha son el usuario operador, correos invitados, proyecto Supabase, proyecto Vercel y datos reales.
+
+Reembolsos reales, impuestos, saldo a favor, inventario, CFDI, costos y margen requieren nuevas reglas de negocio antes de incorporarse. No están inferidos por el modelo actual. Las listas tienen páginas de 200 registros. El selector de pedidos consulta el catálogo completo; para catálogos grandes convendrá sustituirlo por búsqueda remota.

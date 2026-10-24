@@ -1,0 +1,20 @@
+export type Role = "OWNER" | "ADMIN" | "SALES" | "FINANCE" | "VIEWER";
+export type Permission =
+  "read" | "sales.write" | "finance.write" | "members.write" | "company.write";
+const grants: Record<Permission, readonly Role[]> = {
+  read: ["OWNER", "ADMIN", "SALES", "FINANCE", "VIEWER"],
+  "sales.write": ["OWNER", "ADMIN", "SALES"],
+  "finance.write": ["OWNER", "ADMIN", "FINANCE"],
+  "members.write": ["OWNER", "ADMIN"],
+  "company.write": ["OWNER"],
+};
+export function can(role: Role, permission: Permission) {
+  return grants[permission].includes(role);
+}
+export const roleNames: Record<Role, string> = {
+  OWNER: "Dueño",
+  ADMIN: "Administrador",
+  SALES: "Ventas",
+  FINANCE: "Finanzas",
+  VIEWER: "Consulta",
+};

@@ -1,0 +1,203 @@
+"use server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { ZodError } from "zod";
+import { DomainError } from "@/shared/validation";
+import { requireActor } from "@/modules/identity/service";
+import { authClient } from "@/modules/identity/supabase";
+import { saveCustomer } from "@/modules/crm/service";
+import { saveProduct } from "@/modules/catalog/service";
+import { saveOrder, transitionOrder } from "@/modules/orders/service";
+import { recordPayment, reversePayment } from "@/modules/payments/service";
+import { saveExpense } from "@/modules/expenses/service";
+import {
+  createCompany,
+  updateSettings,
+  inviteMember,
+  updateMember,
+  acceptInvitation,
+  previewInvitation,
+  resendOwnerInvitation,
+  revokeInvitation,
+} from "@/modules/companies/service";
+const fields = (form: FormData) => Object.fromEntries(form.entries());
+const str = (form: FormData, key: string) => String(form.get(key) ?? "");
+function failure(error: unknown) {
+  if (error instanceof ZodError)
+    return error.issues[0]?.message ?? "Revisa los datos.";
+  if (error instanceof DomainError) return error.message;
+  if ((error as { code?: string })?.code === "P2002")
+    return "Ya existe un registro con estos datos.";
+  console.error(
+    "ERP operation failed",
+    error instanceof Error ? error.name : "UnknownError",
+  );
+  return "No se pudo guardar. Revisa los datos o contacta al administrador.";
+}
+async function perform(
+  path: string,
+  work: (actor: string) => Promise<unknown>,
+  next?: (result: unknown) => string,
+) {
+  const actor = await requireActor();
+  let target = path;
+  try {
+    const result = await work(actor.id);
+    target = next ? next(result) : path;
+    revalidatePath("/", "layout");
+  } catch (error) {
+    redirect(
+      `${path}${path.includes("?") ? "&" : "?"}message=${encodeURIComponent(failure(error))}`,
+    );
+  }
+  redirect(target);
+}
+export async function customerAction(slug: string, form: FormData) {
+  return perform(`/${slug}/clientes`, (actor) =>
+    saveCustomer(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+export async function productAction(slug: string, form: FormData) {
+  return perform(`/${slug}/productos`, (actor) =>
+    saveProduct(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+      allows_fractional: form.has("allows_fractional"),
+    }),
+  );
+}
+export async function orderAction(slug: string, form: FormData) {
+  const orderId = str(form, "id");
+  return perform(
+    `/${slug}/pedidos/${orderId || "nuevo"}`,
+    (actor) =>
+      saveOrder(actor, slug, {
+        ...fields(form),
+        id: orderId || undefined,
+        items: JSON.parse(str(form, "items")),
+      }),
+    (result) => `/${slug}/pedidos/${(result as { id: string }).id}`,
+  );
+}
+export async function transitionAction(
+  slug: string,
+  orderId: string,
+  next: "CONFIRMED" | "CANCELLED",
+) {
+  return perform(`/${slug}/pedidos/${orderId}`, (actor) =>
+    transitionOrder(actor, slug, orderId, next),
+  );
+}
+export async function paymentAction(slug: string, form: FormData) {
+  return perform(`/${slug}/pedidos/${str(form, "order_id")}`, (actor) =>
+    recordPayment(actor, slug, fields(form)),
+  );
+}
+export async function reversalAction(slug: string, form: FormData) {
+  return perform(`/${slug}/pagos`, (actor) =>
+    reversePayment(actor, slug, str(form, "payment_id"), str(form, "reason")),
+  );
+}
+export async function expenseAction(slug: string, form: FormData) {
+  return perform(`/${slug}/gastos`, (actor) =>
+    saveExpense(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+export async function settingsAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    updateSettings(actor, slug, fields(form)),
+  );
+}
+export async function inviteAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    inviteMember(actor, slug, fields(form)),
+  );
+}
+export async function revokeInviteAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    revokeInvitation(actor, slug, str(form, "invitation_id")),
+  );
+}
+export async function memberAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    updateMember(actor, slug, { ...fields(form), active: form.has("active") }),
+  );
+}
+export async function companyAction(form: FormData) {
+  return perform("/platform", (actor) => createCompany(actor, fields(form)));
+}
+export async function resendOwnerAction(form: FormData) {
+  return perform("/platform", (actor) =>
+    resendOwnerInvitation(actor, str(form, "company_id")),
+  );
+}
+export async function acceptAction(form: FormData) {
+  const actor = await requireActor();
+  const token = str(form, "token");
+  let slug: string;
+  try {
+    const password = str(form, "password");
+    if (password.length < 12)
+      throw new DomainError("Usa una contraseña de al menos 12 caracteres.");
+    await previewInvitation(actor.id, token);
+    const client = await authClient();
+    const { error } = await client.auth.updateUser({ password });
+    if (error)
+      throw new DomainError(
+        "No se pudo guardar la contraseña. Solicita un nuevo enlace.",
+      );
+    slug = await acceptInvitation(actor.id, token);
+    revalidatePath("/", "layout");
+  } catch (error) {
+    redirect(
+      `/invitations/accept?token=${encodeURIComponent(token)}&message=${encodeURIComponent(failure(error))}`,
+    );
+  }
+  redirect(`/${slug}`);
+}
+export async function loginAction(form: FormData) {
+  const client = await authClient();
+  const { error } = await client.auth.signInWithPassword({
+    email: str(form, "email"),
+    password: str(form, "password"),
+  });
+  if (error) redirect("/login?message=Correo+o+contraseña+incorrectos");
+  redirect("/");
+}
+export async function logoutAction() {
+  const client = await authClient();
+  await client.auth.signOut();
+  redirect("/login");
+}
+export async function recoveryAction(form: FormData) {
+  const client = await authClient();
+  await client.auth.resetPasswordForEmail(str(form, "email"), {
+    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/login/password`,
+  });
+  redirect(
+    "/login?message=Si+la+cuenta+existe,+recibirás+un+correo+para+recuperar+tu+contraseña",
+  );
+}
+export async function passwordAction(form: FormData) {
+  const password = str(form, "password");
+  if (password.length < 12)
+    redirect("/login/password?message=Usa+al+menos+12+caracteres");
+  const client = await authClient();
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  if (!user) redirect("/login");
+  const { error } = await client.auth.updateUser({ password });
+  if (error)
+    redirect("/login/password?message=No+se+pudo+actualizar+la+contraseña");
+  redirect("/");
+}

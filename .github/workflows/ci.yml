@@ -1,0 +1,58 @@
+name: Verify ERP
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: erp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run test:unit
+      - run: npm run test:db
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:test-only@localhost:5432/erp_test
+      - name: Verify migration deployment
+        run: |
+          docker exec "$PG_CONTAINER" createdb -U postgres migration_smoke
+          npm run db:deploy
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          DIRECT_URL: postgresql://postgres:test-only@localhost:5432/migration_smoke
+      - name: Verify backup and restore
+        run: |
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc -f /tmp/erp.dump erp_test
+          docker exec "$PG_CONTAINER" createdb -U postgres erp_restore
+          docker exec "$PG_CONTAINER" pg_restore -U postgres --exit-on-error -d erp_restore /tmp/erp.dump
+          original=$(docker exec "$PG_CONTAINER" psql -U postgres -d erp_test -Atc 'SELECT count(*) FROM audit_event')
+          restored=$(docker exec "$PG_CONTAINER" psql -U postgres -d erp_restore -Atc 'SELECT count(*) FROM audit_event')
+          test "$original" = "$restored"
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Keep test report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-tests
+          path: test-results/
+          retention-days: 7
