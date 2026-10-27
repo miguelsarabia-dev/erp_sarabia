@@ -7,7 +7,7 @@ Usar proyectos separados para pruebas/vistas previas y producción. No conectar 
 1. Crear un proyecto dedicado de Supabase PostgreSQL/Auth. La aplicación usa PostgreSQL compatible con 17 o superior y no administra el esquema de Auth.
 2. Deshabilitar la Data API para las tablas de aplicación. Las migraciones ya revocan acceso de PUBLIC, anon y authenticated y habilitan FORCE RLS. No conceder acceso directo al navegador posteriormente.
 3. Configurar Auth con registro público deshabilitado, correo/contraseña, confirmación de correo y SMTP para entrega real. Configurar Site URL y redirect URLs para el dominio de cada entorno y `/auth/callback`.
-4. Usar estas plantillas de enlace para que los tokens se intercambien en servidor y las cookies funcionen en un navegador nuevo:
+4. Preferir estas plantillas de enlace para que los tokens se intercambien en servidor y las cookies funcionen en un navegador nuevo. El proyecto puede requerir SMTP propio para editarlas. La aplicación también admite los fragmentos de sesión de las plantillas predeterminadas desde el login: retira los tokens de la URL, establece las cookies y verifica el usuario contra Auth antes de navegar.
 
    - Invitación: `<a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=invite">Aceptar invitación</a>`
    - Magic link para invitar usuarios existentes: `<a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=magiclink">Abrir invitación</a>`

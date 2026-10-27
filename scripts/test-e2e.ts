@@ -46,7 +46,11 @@ try {
   await db.createDatabase("erp_e2e");
   const admin = db.getPgClient("erp_e2e");
   await admin.connect();
-  for (const path of ["202610240001_initial", "202610240002_security"])
+  for (const path of [
+    "202610240001_initial",
+    "202610240002_security",
+    "202610260001_invitation_function_grants",
+  ])
     await admin.query(
       await readFile(`prisma/migrations/${path}/migration.sql`, "utf8"),
     );

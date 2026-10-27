@@ -13,6 +13,15 @@ export async function GET(request: NextRequest) {
     !requested.includes("\\")
       ? requested
       : "/";
+  // Default Supabase emails return tokens in a fragment, invisible to this
+  // handler. The login client exchanges them into SSR cookies.
+  if (!code && !token)
+    return NextResponse.redirect(
+      new URL(
+        `/login?next=${encodeURIComponent(next)}`,
+        process.env.NEXT_PUBLIC_APP_URL ?? request.url,
+      ),
+    );
   const client = await authClient();
   let success = false;
   if (code) {

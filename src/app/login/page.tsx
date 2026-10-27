@@ -2,6 +2,7 @@ import { loginAction, recoveryAction } from "@/app/actions";
 import { authConfigured } from "@/modules/identity/supabase";
 import { Input, Field, Notice } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
+import { FragmentSession } from "@/modules/identity/fragment-session";
 export default async function Login({
   searchParams,
 }: {
@@ -11,6 +12,7 @@ export default async function Login({
   const ready = authConfigured();
   return (
     <div className="auth-screen">
+      {ready ? <FragmentSession /> : null}
       <aside className="auth-story">
         <div className="brand">
           <span className="brand-symbol">d</span>

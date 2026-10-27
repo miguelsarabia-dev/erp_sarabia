@@ -1,6 +1,6 @@
-import { beforeAll, afterAll, describe, it, expect } from "vitest";
+import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import pg from "pg";
 const ids = {
@@ -53,7 +53,19 @@ beforeAll(async () => {
     native = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
     await native.connect();
   } else memory = await PGlite.create();
-  for (const path of ["202610240001_initial", "202610240002_security"])
+  // Match Supabase's explicit API-role grants, beyond PostgreSQL's PUBLIC grant.
+  await exec(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+  END $$;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;`);
+  const migrations = await readdir("prisma/migrations", {
+    withFileTypes: true,
+  });
+  for (const path of migrations
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort())
     await exec(
       await readFile(`prisma/migrations/${path}/migration.sql`, "utf8"),
     );
@@ -98,6 +110,24 @@ beforeAll(async () => {
 afterAll(async () => {
   await memory?.close();
   await native?.end();
+});
+it("keeps invitation functions inaccessible to Supabase API roles", async () => {
+  const result = await query<{
+    role: string;
+    can_accept: boolean;
+    can_preview: boolean;
+  }>(`
+    SELECT role,
+      has_function_privilege(role,'public.accept_invitation(text)','EXECUTE') AS can_accept,
+      has_function_privilege(role,'public.preview_invitation(text)','EXECUTE') AS can_preview
+    FROM unnest(ARRAY['anon','authenticated','erp_runtime']) AS role
+    ORDER BY role
+  `);
+  expect(result.rows).toEqual([
+    { role: "anon", can_accept: false, can_preview: false },
+    { role: "authenticated", can_accept: false, can_preview: false },
+    { role: "erp_runtime", can_accept: true, can_preview: true },
+  ]);
 });
 describe("aislamiento y políticas con credencial real de ejecución", () => {
   it("deniega datos sin contexto", async () => {
@@ -343,6 +373,8 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
     let serviceOrder: string;
     let servicePayment: string;
     beforeAll(async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-24T18:00:00Z"));
       await query("ALTER ROLE erp_runtime LOGIN PASSWORD 'local-test-only'");
       const url = new URL(process.env.TEST_DATABASE_URL!);
       url.username = "erp_runtime";
@@ -350,6 +382,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       process.env.DATABASE_URL = url.toString();
     });
     afterAll(async () => {
+      vi.useRealTimers();
       const { database } = await import("@/shared/db/client");
       await database().$disconnect();
     });

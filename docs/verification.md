@@ -4,7 +4,7 @@ Historia comprobada: un operador invita al dueño de una empresa; el dueño crea
 
 | Verificación local ejecutada | Resultado y evidencia                                                                                                                                                                               |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dependencias                 | `npm ci` completado y auditoría de producción con cero vulnerabilidades reportadas. Versiones fijadas; Node 24.22.1 utilizado para verificaciones.                                                                                                                 |
+| Dependencias                 | `npm ci` completado y auditoría de producción con cero vulnerabilidades reportadas. Versiones fijadas; Node 24.22.1 utilizado para verificaciones.                                                  |
 | TypeScript y ESLint          | Sin errores.                                                                                                                                                                                        |
 | Dominio y RLS en PGlite      | 41 pruebas pasan. Las 7 pruebas que requieren conexiones nativas se ejecutan en la siguiente suite.                                                                                                 |
 | PostgreSQL nativo y Prisma   | 25 pruebas pasan: políticas, referencias entre empresas, roles, revocación, invitaciones, servicios, idempotencia y pagos simultáneos. En conjunto son 48 casos distintos de dominio/base de datos. |
@@ -18,9 +18,19 @@ Historia comprobada: un operador invita al dueño de una empresa; el dueño crea
 
 El servicio Auth simulado sólo se inicia desde `scripts/test-e2e.ts`; ninguna ruta de aplicación usa identidades de prueba ni omite autenticación. La autorización y los datos recorren el servidor y Prisma con el rol restringido real. El doble permite verificar el flujo HTTP/cookies, pero no demuestra entrega de correo ni configuración del proveedor Supabase.
 
+## Supabase real — 26 de octubre de 2026
+
+- Proyecto `erp_sarabia` conectado; Prisma aplicó las migraciones inicial, de seguridad y de permisos explícitos de funciones de invitación.
+- Las 13 tablas de aplicación tienen RLS habilitado y forzado. `erp_runtime` puede conectar sin privilegios de superusuario ni BYPASSRLS; una consulta sin contexto empresarial devuelve cero empresas.
+- Se comprobó que `anon` y `authenticated` no pueden ejecutar `accept_invitation` ni `preview_invitation`, mientras `erp_runtime` sí conserva acceso. Supabase tenía concesiones directas por defecto que requerían una tercera migración.
+- Conexión local por Supavisor: administración en 5432 y ejecución restringida en 6543, con certificado CA y verificación TLS. `.env` y el certificado local están excluidos de Git.
+- Invitación real entregada y correo confirmado. La plantilla predeterminada devolvía tokens en el fragmento y el callback de servidor no podía leerlos. Se añadió intercambio en cliente con cookies SSR y validación de usuario contra Auth; Chrome abrió `/login/password` sin tokens en la URL. La contraseña la establece el usuario. La cuenta confirmada se habilitó como operador mediante bootstrap.
+- PostgreSQL local: las tres migraciones se aplican sobre una base vacía; pasan 26 pruebas, incluida la regresión de concesiones directas de Supabase. El ensayo de restauración conserva 10 eventos de auditoría y deniega acceso sin contexto. La prueba financiera usa un reloj fijo para mantener estable el periodo consultado.
+- El asesor de seguridad sólo reporta protección contra contraseñas filtradas deshabilitada en Auth. Revisar su disponibilidad y configuración antes de producción.
+
 ## Preparado, pendiente del entorno externo
 
-- Conectar un proyecto Supabase dedicado y el proyecto Vercel elegido por el usuario. Actualmente no hay `.env` ni vínculo `.vercel` con recursos reales.
+- Completar variables y despliegue de Vercel con credenciales de ejecución separadas. La conexión local a Supabase ya está configurada.
 - Configurar SMTP, plantillas de correo, URLs permitidas y variables de cada entorno; comprobar invitación, recuperación y revocación contra Supabase real.
 - Ejecutar CI en el repositorio remoto. El workflow incluye PostgreSQL 17, migraciones, `pg_dump`/`pg_restore` en bases desechables y recorrido Chromium; no se ha ejecutado en GitHub desde esta sesión.
 - Ensayar restauración lógica y permisos en el proyecto de prueba real antes de producción. El ensayo físico local no sustituye esa comprobación del proveedor.
