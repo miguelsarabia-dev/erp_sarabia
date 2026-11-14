@@ -7,6 +7,8 @@ Usar proyectos separados para pruebas/vistas previas y producción. No conectar 
 1. Crear un proyecto dedicado de Supabase PostgreSQL/Auth. La aplicación usa PostgreSQL compatible con 17 o superior y no administra el esquema de Auth.
 2. Deshabilitar la Data API para las tablas de aplicación. Las migraciones ya revocan acceso de PUBLIC, anon y authenticated y habilitan FORCE RLS. No conceder acceso directo al navegador posteriormente.
 3. Configurar Auth con registro público deshabilitado, correo/contraseña, confirmación de correo y SMTP para entrega real. Configurar Site URL y redirect URLs para el dominio de cada entorno y `/auth/callback`.
+
+   Para producción, `NEXT_PUBLIC_APP_URL` y **Auth → URL Configuration → Site URL** deben usar el mismo origen público. Agregar ese origen con `/auth/callback**` a **Redirect URLs**; `next` lleva un token distinto en cada invitación. Si la URL no está permitida, Supabase puede ignorar `redirectTo` y enviar al usuario a Site URL. Los enlaces de correo son de un solo uso: después de `otp_expired`, generar uno nuevo. Esperar cuando Supabase devuelva `over_email_send_rate_limit` antes de reenviar.
 4. Preferir estas plantillas de enlace para que los tokens se intercambien en servidor y las cookies funcionen en un navegador nuevo. El proyecto puede requerir SMTP propio para editarlas. La aplicación también admite los fragmentos de sesión de las plantillas predeterminadas desde el login: retira los tokens de la URL, establece las cookies y verifica el usuario contra Auth antes de navegar.
 
    - Invitación: `<a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=invite">Aceptar invitación</a>`
@@ -61,3 +63,8 @@ Si falla una versión de aplicación, volver al despliegue anterior compatible. 
 ## Observación inicial
 
 Supervisar errores de acciones, fallos de Auth/SMTP, tiempos de consulta, conexiones de Supavisor y fallos de migración. Los mensajes al usuario no exponen SQL ni secretos. La auditoría identifica actor, empresa, entidad y acción. Antes de aumentar concurrencia, medir esperas del pool e índices de las políticas; no deshabilitar RLS para resolver rendimiento.
+
+
+### Activar cuentas bancarias
+
+Antes de ejecutar esta versión, aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL`. La migración `202611060001_financial_accounts` agrega cuentas, cajas de efectivo, referencias en cobros/gastos y pagos de tarjetas, además de las políticas de privacidad. No asigna cuentas ni saldos a registros históricos. Después, el dueño puede cargar las siete cuentas iniciales desde **Cuentas**. Regenera Prisma y reinicia el servidor para cargar el nuevo cliente.

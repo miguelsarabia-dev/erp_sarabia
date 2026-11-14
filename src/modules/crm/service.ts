@@ -16,10 +16,14 @@ export function listCustomers(
   slug: string,
   search = "",
   page = 1,
+  user = "",
 ) {
   return companyTransaction(actor, slug, "read", (tx) =>
     tx.customer.findMany({
-      where: { name: { contains: search, mode: "insensitive" } },
+      where: {
+        name: { contains: search, mode: "insensitive" },
+        ...(user ? { created_by: user === "unassigned" ? null : user } : {}),
+      },
       orderBy: { name: "asc" },
       take: 200,
       skip: (page - 1) * 200,
@@ -37,7 +41,7 @@ export function saveCustomer(actor: string, slug: string, input: unknown) {
           data,
         })
       : await tx.customer.create({
-          data: { ...data, company_id: ctx.companyId },
+          data: { ...data, company_id: ctx.companyId, created_by: actor },
         });
     await audit(
       tx,

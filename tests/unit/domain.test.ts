@@ -9,7 +9,7 @@ import {
 } from "@/shared/money";
 import { can, type Role } from "@/shared/permissions";
 import { localInstant, period, validTimezone } from "@/shared/dates";
-import { orderSchema } from "@/modules/orders/service";
+import { orderSchema, deliverySchema } from "@/modules/orders/service";
 describe("dinero y cantidades exactas", () => {
   it("convierte MXN y cantidades sin punto flotante", () => {
     expect(cents("123456.78")).toBe(12345678n);
@@ -89,4 +89,44 @@ it("valida los datos de pedido y descarta company_id del cliente", () => {
   });
   expect(parsed).not.toHaveProperty("company_id");
   expect(parsed.items[0].quantity).toBe(750n);
+});
+
+describe("entrega de pedidos", () => {
+  const delivery = {
+    version: "0",
+    delivery_status: "PENDING",
+    delivery_method: "HOME",
+    delivery_address: "Calle 1",
+    delivery_date: "2026-10-29",
+  };
+  it("requiere dirección para entrega a domicilio", () => {
+    expect(
+      deliverySchema.safeParse({ ...delivery, delivery_address: "  " }).success,
+    ).toBe(false);
+    expect(deliverySchema.safeParse(delivery).success).toBe(true);
+  });
+  it("admite puntos de entrega y rechaza fechas o estatus inválidos", () => {
+    expect(
+      deliverySchema.safeParse({
+        ...delivery,
+        delivery_method: "LA_42",
+        delivery_address: "",
+      }).success,
+    ).toBe(true);
+    expect(
+      deliverySchema.safeParse({
+        ...delivery,
+        delivery_method: "VERTICE",
+        delivery_date: "",
+      }).success,
+    ).toBe(true);
+    expect(
+      deliverySchema.safeParse({ ...delivery, delivery_date: "2026-02-30" })
+        .success,
+    ).toBe(false);
+    expect(
+      deliverySchema.safeParse({ ...delivery, delivery_status: "UNKNOWN" })
+        .success,
+    ).toBe(false);
+  });
 });

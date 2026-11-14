@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireActor } from "@/modules/identity/service";
+import { localAuthEnabled } from "@/modules/identity/local";
 import { authConfigured } from "@/modules/identity/supabase";
 import { listCompanies } from "@/modules/companies/service";
 import { logoutAction } from "./actions";
@@ -9,7 +10,7 @@ import { PageHeading, Empty } from "@/shared/ui/page";
 import { roleNames } from "@/shared/permissions";
 export const dynamic = "force-dynamic";
 export default async function Home() {
-  if (!authConfigured()) redirect("/login");
+  if (!localAuthEnabled() && !authConfigured()) redirect("/login");
   const actor = await requireActor();
   const { memberships, operator } = await listCompanies(actor.id);
   return (
@@ -39,10 +40,7 @@ export default async function Home() {
         ))}
       </div>
       {!memberships.length ? (
-        <Empty>
-          Aún no tienes empresas. Abre el enlace de invitación enviado a tu
-          correo.
-        </Empty>
+        <Empty>Aún no tienes empresas asignadas.</Empty>
       ) : null}
       {operator ? (
         <Button asChild variant="outline" className="mt-8">

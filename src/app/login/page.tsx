@@ -1,4 +1,8 @@
 import { loginAction, recoveryAction } from "@/app/actions";
+import {
+  localAuthEnabled,
+  localAuthConfigured,
+} from "@/modules/identity/local";
 import { authConfigured } from "@/modules/identity/supabase";
 import { Input, Field, Notice } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
@@ -9,10 +13,11 @@ export default async function Login({
   searchParams: Promise<{ message?: string }>;
 }) {
   const { message } = await searchParams;
-  const ready = authConfigured();
+  const local = localAuthEnabled();
+  const ready = local ? await localAuthConfigured() : authConfigured();
   return (
     <div className="auth-screen">
-      {ready ? <FragmentSession /> : null}
+      {ready && !local ? <FragmentSession /> : null}
       <aside className="auth-story">
         <div className="brand">
           <span className="brand-symbol">d</span>
@@ -43,12 +48,20 @@ export default async function Login({
           <p className="eyebrow">Bienvenido de nuevo</p>
           <h1>Accede a tu espacio</h1>
           <p className="subtitle">
-            Usa el correo con el que recibiste tu invitación.
+            {local
+              ? "Ingresa con tu usuario de pruebas."
+              : "Usa el correo con el que recibiste tu invitación."}
           </p>
           <div className="mt-6">
             <Notice message={message} />
             {!ready ? (
-              <Notice message="El acceso estará disponible cuando el administrador conecte Supabase y la base de datos." />
+              <Notice
+                message={
+                  local
+                    ? "Crea un usuario con npm run user:local para habilitar el acceso."
+                    : "Este despliegue necesita la URL y la clave publicable de Supabase en sus variables de entorno."
+                }
+              />
             ) : null}
           </div>
           <form action={loginAction}>
@@ -73,23 +86,27 @@ export default async function Login({
             </Field>
             {ready ? <Submit>Iniciar sesión →</Submit> : null}
           </form>
-          <details className="mt-6">
-            <summary className="text-xs text-primary">
-              ¿Olvidaste tu contraseña?
-            </summary>
-            <form action={recoveryAction}>
-              <Field label="Correo de tu cuenta">
-                <Input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  disabled={!ready}
-                />
-              </Field>
-              {ready ? <Submit variant="outline">Enviar enlace</Submit> : null}
-            </form>
-          </details>
+          {!local ? (
+            <details className="mt-6">
+              <summary className="text-xs text-primary">
+                ¿Olvidaste tu contraseña?
+              </summary>
+              <form action={recoveryAction}>
+                <Field label="Correo de tu cuenta">
+                  <Input
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    disabled={!ready}
+                  />
+                </Field>
+                {ready ? (
+                  <Submit variant="outline">Enviar enlace</Submit>
+                ) : null}
+              </form>
+            </details>
+          ) : null}
           <p className="auth-note">
             Tu acceso y permisos se administran de forma independiente en cada
             empresa.

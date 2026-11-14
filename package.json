@@ -19,7 +19,9 @@
     "test:e2e": "tsx scripts/test-e2e.ts",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "db:bootstrap": "tsx scripts/bootstrap.ts"
+    "db:bootstrap": "tsx scripts/bootstrap.ts",
+    "user:local": "tsx scripts/local-user.ts",
+    "user:delitte": "tsx scripts/local-user.ts --email dueno.prueba@example.com --password delitte123 --company nueces-delitte --role OWNER"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

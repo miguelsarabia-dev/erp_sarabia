@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client"
+  previewFeatures = ["relationJoins"]
   output   = "../src/generated/prisma"
 }
 
@@ -15,6 +16,18 @@ enum Role {
   VIEWER
 }
 
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+}
+
+enum DeliveryMethod {
+  HOME
+  LA_42
+  VERTICE
+}
+
 enum OrderStatus {
   DRAFT
   CONFIRMED
@@ -27,6 +40,8 @@ model Profile {
   name         String       @default("")
   created_at   DateTime     @default(now()) @db.Timestamptz(3)
   memberships Membership[]
+  customers   Customer[]
+  accounts     FinancialAccount[]
   operator     PlatformOperator?
   @@map("profile")
 }
@@ -50,10 +65,13 @@ model Company {
   customers   Customer[]
   products    Product[]
   orders      Order[]
+  payment_methods PaymentMethod[]
   payments    Payment[]
   reversals   PaymentReversal[]
   expenses    Expense[]
   audits      AuditEvent[]
+  cash_accounts FinancialAccount[]
+  card_payments CreditCardPayment[]
   @@map("company")
 }
 
@@ -96,9 +114,12 @@ model Customer {
   address    String   @default("")
   notes      String   @default("")
   active     Boolean  @default(true)
+  created_by String?  @db.Uuid
   created_at DateTime @default(now()) @db.Timestamptz(3)
   company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
   orders     Order[]
+  creator    Profile? @relation(fields: [created_by], references: [id], onDelete: Restrict)
+  @@index([company_id, created_by], map: "customer_company_created_by_idx")
   @@unique([company_id, id])
   @@index([company_id, active, name])
   @@map("customer")
@@ -128,6 +149,10 @@ model Order {
   customer_id     String      @db.Uuid
   number          Int
   status          OrderStatus @default(DRAFT)
+  delivery_status DeliveryStatus @default(PENDING)
+  delivery_method DeliveryMethod?
+  delivery_address String @default("")
+  delivery_date DateTime? @db.Date
   discount_cents  BigInt      @default(0)
   shipping_cents  BigInt      @default(0)
   subtotal_cents  BigInt      @default(0)
@@ -145,6 +170,7 @@ model Order {
   payments        Payment[]
   @@unique([company_id, id])
   @@unique([company_id, number])
+  @@index([company_id, created_by], map: "sales_order_company_created_by_idx")
   @@index([company_id, status, confirmed_at])
   @@map("sales_order")
 }
@@ -166,12 +192,24 @@ model OrderItem {
   @@map("order_item")
 }
 
+model PaymentMethod {
+  id         String  @id @default(uuid()) @db.Uuid
+  company_id String  @db.Uuid
+  name       String
+  active     Boolean @default(true)
+  company    Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  @@unique([company_id, id])
+  @@map("payment_method")
+}
+
 model Payment {
   id              String    @id @default(uuid()) @db.Uuid
   company_id      String    @db.Uuid
   order_id        String    @db.Uuid
   amount_cents    BigInt
   method          String
+  account_id      String? @db.Uuid
+  account         FinancialAccount? @relation(fields: [account_id], references: [id], onDelete: Restrict)
   reference       String    @default("")
   paid_at         DateTime  @db.Timestamptz(3)
   created_by      String    @db.Uuid
@@ -182,7 +220,9 @@ model Payment {
   reversal        PaymentReversal?
   @@unique([company_id, id])
   @@unique([company_id, idempotency_key])
+  @@index([company_id, created_by], map: "payment_company_created_by_idx")
   @@index([company_id, paid_at])
+  @@index([company_id, account_id], map: "payment_account_idx")
   @@index([company_id, order_id])
   @@map("payment")
 }
@@ -209,12 +249,17 @@ model Expense {
   amount_cents    BigInt
   spent_at        DateTime @db.Timestamptz(3)
   responsible     String
+  payment_type    String?
+  account_id      String? @db.Uuid
+  account         FinancialAccount? @relation(fields: [account_id], references: [id], onDelete: Restrict)
   active          Boolean  @default(true)
   created_by      String   @db.Uuid
   created_at      DateTime @default(now()) @db.Timestamptz(3)
   company         Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
   @@unique([company_id, id])
+  @@index([company_id, created_by], map: "expense_company_created_by_idx")
   @@index([company_id, spent_at])
+  @@index([company_id, account_id], map: "expense_account_idx")
   @@map("expense")
 }
 
@@ -229,4 +274,51 @@ model AuditEvent {
   company    Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
   @@index([company_id, created_at])
   @@map("audit_event")
+}
+
+enum AccountType {
+  CASH
+  DEBIT
+  CREDIT
+}
+
+model FinancialAccount {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique @default(uuid())
+  name String
+  type AccountType
+  holder_id String? @db.Uuid
+  company_id String? @db.Uuid
+  active Boolean @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  holder Profile? @relation(fields: [holder_id], references: [id], onDelete: Restrict)
+  company Company? @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  receipts Payment[]
+  expenses Expense[]
+  outgoing CreditCardPayment[] @relation("CardPaymentSource")
+  card_payments CreditCardPayment[] @relation("CardPaymentDestination")
+  @@index([holder_id])
+  @@index([company_id])
+  @@map("financial_account")
+}
+
+model CreditCardPayment {
+  id String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  active Boolean @default(true)
+  cancellation_reason String @default("")
+  source_account_id String @db.Uuid
+  credit_account_id String @db.Uuid
+  amount_cents BigInt
+  paid_at DateTime @db.Timestamptz(3)
+  reference String @default("")
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  idempotency_key String
+  company Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  source FinancialAccount @relation("CardPaymentSource", fields: [source_account_id], references: [id], onDelete: Restrict)
+  card FinancialAccount @relation("CardPaymentDestination", fields: [credit_account_id], references: [id], onDelete: Restrict)
+  @@unique([company_id, idempotency_key])
+  @@index([company_id, paid_at])
+  @@map("credit_card_payment")
 }

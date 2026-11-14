@@ -1,8 +1,9 @@
+import { UserFilter, selectedUser, userName } from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import Link from "next/link";
 import { requireActor } from "@/modules/identity/service";
 import { listPayments } from "@/modules/payments/service";
-import { companyOverview } from "@/modules/companies/service";
+import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { reversalAction } from "@/app/actions";
 import { can } from "@/shared/permissions";
 import { money } from "@/shared/money";
@@ -15,14 +16,17 @@ export default async function Payments({
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ message?: string; page?: string }>;
+  searchParams: Promise<{ message?: string; page?: string; user?: string }>;
 }) {
   const { company } = await params;
   const actor = await requireActor();
-  const page = pageNumber((await searchParams).page);
+  const query = await searchParams;
+  const page = pageNumber(query.page);
+  const users = await companyUsers(actor.id, company);
+  const user = selectedUser(query.user, users);
   const [{ ctx }, payments, { message }] = await Promise.all([
     companyOverview(actor.id, company),
-    listPayments(actor.id, company, page),
+    listPayments(actor.id, company, page, user),
     searchParams,
   ]);
   return (
@@ -33,6 +37,11 @@ export default async function Payments({
         description="Registra pagos desde cada pedido. Los reversos conservan el historial."
       />
       <Notice message={message} />
+      {ctx.role === "OWNER" ? (
+        <UserFilter users={users} value={user} />
+      ) : (
+        <p className="subtitle mb-4">Tus cobros registrados</p>
+      )}
       <Panel
         title={`Registro de cobros · ${payments.length}${payments.length === 200 ? " (más recientes)" : ""}`}
       >
@@ -48,7 +57,8 @@ export default async function Payments({
                 </h3>
                 <p className="record-note">
                   Pedido #{String(p.order.number).padStart(4, "0")} ·{" "}
-                  {localDate(p.paid_at, ctx.timezone)}
+                  {localDate(p.paid_at, ctx.timezone)} · Registrado por:{" "}
+                  {userName(users, p.created_by)}
                 </p>
               </div>
               <span
@@ -59,7 +69,8 @@ export default async function Payments({
             </summary>
             <div className="editor-body">
               <p className="mb-4 text-sm">
-                Referencia: {p.reference || "Sin referencia"} ·{" "}
+                Cuenta: {p.account?.name ?? "Sin cuenta asignada"} · Referencia:{" "}
+                {p.reference || "Sin referencia"} ·{" "}
                 <Link
                   className="link"
                   href={`/${company}/pedidos/${p.order_id}`}
@@ -72,7 +83,7 @@ export default async function Payments({
                   Reverso: {p.reversal.reason} ·{" "}
                   {localDate(p.reversal.created_at, ctx.timezone)}
                 </p>
-              ) : can(ctx.role, "finance.write") ? (
+              ) : can(ctx.role, "cash.write") ? (
                 <form
                   action={reversalAction.bind(null, company)}
                   className="max-w-lg"
@@ -96,7 +107,7 @@ export default async function Payments({
           <Empty>Los pagos de tus pedidos aparecerán aquí.</Empty>
         ) : null}
       </Panel>
-      <Pagination page={page} hasMore={payments.length === 200} />
+      <Pagination page={page} hasMore={payments.length === 200} user={user} />
     </>
   );
 }

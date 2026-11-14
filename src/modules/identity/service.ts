@@ -1,9 +1,15 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { authClient } from "./supabase";
+import { localActor, localAuthEnabled } from "./local";
 import { actorTransaction } from "@/shared/db/context";
 import { cache } from "react";
 export const requireActor = cache(async function requireActor() {
+  if (localAuthEnabled()) {
+    const actor = await localActor();
+    if (!actor) redirect("/login");
+    return actor;
+  }
   const supabase = await authClient();
   const {
     data: { user },

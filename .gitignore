@@ -9,3 +9,5 @@ test-results/
 src/generated/
 *.tsbuildinfo
 .DS_Store
+
+.local-auth.json

@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { localAuthEnabled } from "@/modules/identity/local";
 import { authClient } from "@/modules/identity/supabase";
 import type { EmailOtpType } from "@supabase/supabase-js";
 export async function GET(request: NextRequest) {
+  if (localAuthEnabled())
+    return NextResponse.redirect(new URL("/login", request.url));
   const { searchParams } = request.nextUrl;
   const code = searchParams.get("code");
   const token = searchParams.get("token_hash");

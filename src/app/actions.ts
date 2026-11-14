@@ -5,10 +5,23 @@ import { ZodError } from "zod";
 import { DomainError } from "@/shared/validation";
 import { requireActor } from "@/modules/identity/service";
 import { authClient } from "@/modules/identity/supabase";
+import {
+  localAuthEnabled,
+  localLogin,
+  localLogout,
+} from "@/modules/identity/local";
 import { saveCustomer } from "@/modules/crm/service";
 import { saveProduct } from "@/modules/catalog/service";
-import { saveOrder, transitionOrder } from "@/modules/orders/service";
-import { recordPayment, reversePayment } from "@/modules/payments/service";
+import {
+  saveOrder,
+  transitionOrder,
+  saveDelivery,
+} from "@/modules/orders/service";
+import {
+  recordPayment,
+  reversePayment,
+  savePaymentMethod,
+} from "@/modules/payments/service";
 import { saveExpense } from "@/modules/expenses/service";
 import {
   createCompany,
@@ -20,6 +33,12 @@ import {
   resendOwnerInvitation,
   revokeInvitation,
 } from "@/modules/companies/service";
+import {
+  saveAccount,
+  initializeOwnerAccounts,
+  payCreditCard,
+  cancelCardPayment,
+} from "@/modules/accounts/service";
 const fields = (form: FormData) => Object.fromEntries(form.entries());
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
 function failure(error: unknown) {
@@ -93,6 +112,24 @@ export async function transitionAction(
     transitionOrder(actor, slug, orderId, next),
   );
 }
+export async function deliveryAction(
+  slug: string,
+  orderId: string,
+  form: FormData,
+) {
+  return perform(`/${slug}/pedidos/${orderId}`, (actor) =>
+    saveDelivery(actor, slug, orderId, fields(form)),
+  );
+}
+export async function paymentMethodAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    savePaymentMethod(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
 export async function paymentAction(slug: string, form: FormData) {
   return perform(`/${slug}/pedidos/${str(form, "order_id")}`, (actor) =>
     recordPayment(actor, slug, fields(form)),
@@ -141,6 +178,10 @@ export async function resendOwnerAction(form: FormData) {
   );
 }
 export async function acceptAction(form: FormData) {
+  if (localAuthEnabled())
+    redirect(
+      "/login?message=Las+invitaciones+no+están+disponibles+en+modo+de+pruebas",
+    );
   const actor = await requireActor();
   const token = str(form, "token");
   let slug: string;
@@ -165,6 +206,11 @@ export async function acceptAction(form: FormData) {
   redirect(`/${slug}`);
 }
 export async function loginAction(form: FormData) {
+  if (localAuthEnabled()) {
+    if (!(await localLogin(str(form, "email"), str(form, "password"))))
+      redirect("/login?message=Correo+o+contraseña+incorrectos");
+    redirect("/");
+  }
   const client = await authClient();
   const { error } = await client.auth.signInWithPassword({
     email: str(form, "email"),
@@ -174,11 +220,19 @@ export async function loginAction(form: FormData) {
   redirect("/");
 }
 export async function logoutAction() {
+  if (localAuthEnabled()) {
+    await localLogout();
+    redirect("/login");
+  }
   const client = await authClient();
   await client.auth.signOut();
   redirect("/login");
 }
 export async function recoveryAction(form: FormData) {
+  if (localAuthEnabled())
+    redirect(
+      "/login?message=Actualiza+la+contraseña+con+el+comando+de+usuarios+locales",
+    );
   const client = await authClient();
   await client.auth.resetPasswordForEmail(str(form, "email"), {
     redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/login/password`,
@@ -188,6 +242,7 @@ export async function recoveryAction(form: FormData) {
   );
 }
 export async function passwordAction(form: FormData) {
+  if (localAuthEnabled()) redirect("/login");
   const password = str(form, "password");
   if (password.length < 12)
     redirect("/login/password?message=Usa+al+menos+12+caracteres");
@@ -200,4 +255,34 @@ export async function passwordAction(form: FormData) {
   if (error)
     redirect("/login/password?message=No+se+pudo+actualizar+la+contraseña");
   redirect("/");
+}
+
+export async function accountAction(slug: string, form: FormData) {
+  return perform(`/${slug}/cuentas`, (actor) =>
+    saveAccount(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+export async function initializeAccountsAction(slug: string) {
+  return perform(`/${slug}/cuentas`, (actor) =>
+    initializeOwnerAccounts(actor, slug),
+  );
+}
+export async function cardPaymentAction(slug: string, form: FormData) {
+  return perform(`/${slug}/cuentas`, (actor) =>
+    payCreditCard(actor, slug, fields(form)),
+  );
+}
+export async function cancelCardPaymentAction(slug: string, form: FormData) {
+  return perform(`/${slug}/cuentas`, (actor) =>
+    cancelCardPayment(
+      actor,
+      slug,
+      str(form, "payment_id"),
+      str(form, "reason"),
+    ),
+  );
 }

@@ -32,7 +32,7 @@ export async function actorTransaction<T>(
       await tx.$queryRaw`SELECT set_config('app.actor_id', ${actorId}, true), set_config('app.company_id', '', true)`;
       return work(tx);
     },
-    { timeout: 15000 },
+    { maxWait: 10000, timeout: 15000 },
   );
 }
 export async function companyTransaction<T>(

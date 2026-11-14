@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { cache } from "react";
 import { createHash, randomBytes } from "node:crypto";
 import {
   actorTransaction,
@@ -9,6 +10,7 @@ import {
 } from "@/shared/db/context";
 import { text, id, role, DomainError, must } from "@/shared/validation";
 import { validTimezone } from "@/shared/dates";
+import { localAuthEnabled } from "@/modules/identity/local";
 import { authAdmin } from "@/modules/identity/supabase";
 const timezone = text.refine(validTimezone, "Zona horaria IANA inválida.");
 const hash = (token: string) =>
@@ -66,6 +68,10 @@ export function platformCompanies(actor: string) {
   });
 }
 export async function createCompany(actor: string, input: unknown) {
+  if (localAuthEnabled())
+    throw new DomainError(
+      "En modo de pruebas crea empresas y usuarios con npm run user:local.",
+    );
   const data = companySchema.parse(input);
   const token = randomBytes(32).toString("base64url");
   const company = await actorTransaction(actor, async (tx) => {
@@ -102,9 +108,13 @@ export async function createCompany(actor: string, input: unknown) {
   return company;
 }
 export async function resendOwnerInvitation(actor: string, companyId: string) {
+  if (localAuthEnabled())
+    throw new DomainError(
+      "Las invitaciones no están disponibles en modo de pruebas.",
+    );
   id.parse(companyId);
   const token = randomBytes(32).toString("base64url");
-  const invite = await actorTransaction(actor, async (tx) => {
+  const previous = await actorTransaction(actor, async (tx) => {
     await operatorOnly(tx, actor);
     await tx.$queryRaw`SELECT set_config('app.company_id', ${companyId}, true)`;
     const existing = must(
@@ -114,16 +124,44 @@ export async function resendOwnerInvitation(actor: string, companyId: string) {
       }),
       "No hay invitación de dueño pendiente.",
     );
-    return tx.invitation.update({
+    await tx.invitation.update({
       where: { id: existing.id },
       data: {
         token_hash: hash(token),
         expires_at: new Date(Date.now() + 7 * 86400000),
       },
     });
+    return existing;
   });
-  await deliver(invite.email, token);
+  try {
+    await deliver(previous.email, token);
+  } catch (error) {
+    // A failed email must not invalidate the link that was already delivered.
+    await actorTransaction(actor, async (tx) => {
+      await operatorOnly(tx, actor);
+      await tx.invitation.updateMany({
+        where: {
+          id: previous.id,
+          token_hash: hash(token),
+          accepted_at: null,
+        },
+        data: {
+          token_hash: previous.token_hash,
+          expires_at: previous.expires_at,
+        },
+      });
+    });
+    if ((error as { code?: string })?.code === "over_email_send_rate_limit")
+      throw new DomainError(
+        "Supabase limitó el envío de correos. Espera antes de reenviar; el enlace anterior sigue vigente si no se ha usado.",
+      );
+    throw error;
+  }
 }
+// React deduplicates this read only within a server-render request.
+export const companyContext = cache((actor: string, slug: string) =>
+  companyTransaction(actor, slug, "read", async (_tx, ctx) => ctx),
+);
 export function companyOverview(actor: string, slug: string) {
   return companyTransaction(actor, slug, "read", async (tx, ctx) => ({
     ctx,
@@ -166,6 +204,10 @@ export async function inviteMember(
   slug: string,
   input: unknown,
 ) {
+  if (localAuthEnabled())
+    throw new DomainError(
+      "En modo de pruebas asigna usuarios con npm run user:local.",
+    );
   const data = z
     .object({ email: z.email().transform((v) => v.toLowerCase()), role })
     .parse(input);
@@ -259,4 +301,19 @@ export function previewInvitation(actor: string, token: string) {
       "La invitación venció, fue revocada o pertenece a otro correo.",
     );
   });
+}
+
+// Directory used by the user filters, including former members for historical records.
+export function companyUsers(actor: string, slug: string) {
+  return companyTransaction(actor, slug, "read", (tx, ctx) =>
+    tx.membership.findMany({
+      where: { company_id: ctx.companyId },
+      select: {
+        user_id: true,
+        active: true,
+        user: { select: { name: true, email: true } },
+      },
+      orderBy: { created_at: "asc" },
+    }),
+  );
 }

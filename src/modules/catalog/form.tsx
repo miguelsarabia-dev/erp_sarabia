@@ -1,8 +1,9 @@
 import type { Product } from "@/generated/prisma/client";
 import { productAction } from "@/app/actions";
 import { decimal } from "@/shared/money";
-import { Field, Input, Toggle } from "@/shared/ui/forms";
+import { Field, Input, Select, Toggle } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
+import { sellableUnits } from "./catalog";
 export function ProductForm({
   slug,
   product,
@@ -17,8 +18,19 @@ export function ProductForm({
         <Field label="Nombre del producto">
           <Input name="name" defaultValue={product?.name} required />
         </Field>
-        <Field label="SKU">
-          <Input name="sku" defaultValue={product?.sku} required />
+        <Field
+          label="SKU"
+          hint={
+            product
+              ? "El SKU se conserva al editar el producto."
+              : "Se genera automáticamente al guardar a partir del nombre del producto."
+          }
+        >
+          <Input
+            aria-label="SKU"
+            value={product?.sku ?? "Se generará automáticamente"}
+            readOnly
+          />
         </Field>
         <Field label="Precio por unidad (MXN)">
           <Input
@@ -30,8 +42,23 @@ export function ProductForm({
             required
           />
         </Field>
-        <Field label="Unidad vendible" hint="Por ejemplo: pieza, paquete o kg.">
-          <Input name="unit" defaultValue={product?.unit ?? "pieza"} required />
+        <Field label="Unidad vendible">
+          <Select name="unit" defaultValue={product?.unit ?? ""} required>
+            <option value="" disabled>
+              Selecciona una unidad
+            </option>
+            {product &&
+            !sellableUnits.some((unit) => unit.value === product.unit) ? (
+              <option value={product.unit} disabled>
+                {product.unit} (elige una unidad del catálogo)
+              </option>
+            ) : null}
+            {sellableUnits.map((unit) => (
+              <option key={unit.value} value={unit.value}>
+                {unit.label}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Toggle
           name="allows_fractional"

@@ -1,3 +1,4 @@
+import { UserSelect, selectedUser } from "@/shared/ui/user-filter";
 import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
 import {
@@ -9,7 +10,7 @@ import {
   Plus,
 } from "lucide-react";
 import { requireActor } from "@/modules/identity/service";
-import { companyOverview } from "@/modules/companies/service";
+import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { dashboard } from "@/modules/dashboard/service";
 import { can } from "@/shared/permissions";
 import { money } from "@/shared/money";
@@ -21,7 +22,7 @@ export default async function Dashboard({
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ start?: string; end?: string }>;
+  searchParams: Promise<{ start?: string; end?: string; user?: string }>;
 }) {
   const { company } = await params;
   const query = await searchParams;
@@ -30,7 +31,9 @@ export default async function Dashboard({
   const today = formatInTimeZone(new Date(), ctx.timezone, "yyyy-MM-dd");
   const start = query.start ?? `${today.slice(0, 7)}-01`;
   const end = query.end ?? today;
-  const data = await dashboard(actor.id, company, start, end);
+  const users = await companyUsers(actor.id, company);
+  const user = selectedUser(query.user, users);
+  const data = await dashboard(actor.id, company, start, end, user);
   const cards = [
     {
       label: "Pedidos confirmados",
@@ -62,7 +65,11 @@ export default async function Dashboard({
       <PageHeading
         eyebrow="La vista completa de tu negocio"
         title="Resumen general"
-        description="Tus pedidos y finanzas, con claridad."
+        description={
+          ctx.role === "OWNER"
+            ? "Tus pedidos y finanzas, con claridad."
+            : "Pedidos de la empresa y tus propios cobros y gastos."
+        }
         action={
           can(ctx.role, "sales.write") ? (
             <Button asChild>
@@ -81,7 +88,8 @@ export default async function Dashboard({
         <Field label="Hasta">
           <Input type="date" name="end" defaultValue={end} required />
         </Field>
-        <Button variant="outline">Aplicar periodo</Button>
+        <UserSelect users={users} value={user} />
+        <Button variant="outline">Aplicar filtros</Button>
         <span className="text-xs text-[#8b9587] mb-3 ml-auto">
           {ctx.timezone} · MXN
         </span>

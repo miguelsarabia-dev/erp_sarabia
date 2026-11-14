@@ -53,6 +53,9 @@ export function Status({ value }: { value: string }) {
     DRAFT: "Borrador",
     CONFIRMED: "Confirmado",
     CANCELLED: "Cancelado",
+    PENDING: "Pendiente",
+    PROCESSING: "Procesando",
+    DELIVERED: "Entregado",
   };
   return (
     <span className={`badge badge-${value.toLowerCase()}`}>

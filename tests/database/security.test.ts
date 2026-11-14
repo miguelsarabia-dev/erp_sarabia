@@ -17,6 +17,8 @@ const ids = {
   order: "50000000-0000-4000-8000-000000000001",
   payment: "60000000-0000-4000-8000-000000000001",
 };
+let cashAccountId: string;
+const testCreditId = "80000000-0000-4000-8000-000000000001";
 let memory: PGlite | undefined;
 let native: pg.Client | undefined;
 async function query<T extends pg.QueryResultRow = Record<string, unknown>>(
@@ -98,6 +100,16 @@ beforeAll(async () => {
     "INSERT INTO membership(id,company_id,user_id,role) VALUES(gen_random_uuid(),$1,$2,'OWNER')",
     [ids.b, ids.owner],
   );
+  cashAccountId = (
+    await query<{ id: string }>(
+      "SELECT id FROM financial_account WHERE code=$1",
+      [`cash-company:${ids.a}`],
+    )
+  ).rows[0].id;
+  await query(
+    "INSERT INTO financial_account(id,name,type,holder_id) VALUES($1,'Test crédito','CREDIT',$2)",
+    [testCreditId, ids.owner],
+  );
   await query(
     "INSERT INTO customer(id,company_id,name) VALUES($1,$2,'Cliente A'),($3,$4,'Cliente B')",
     [ids.customerA, ids.a, ids.customerB, ids.b],
@@ -129,7 +141,79 @@ it("keeps invitation functions inaccessible to Supabase API roles", async () => 
     { role: "erp_runtime", can_accept: true, can_preview: true },
   ]);
 });
+describe("catálogo de métodos de pago", () => {
+  it("crea opciones iniciales por empresa y limita la lectura al ámbito", async () => {
+    const result = await scoped(ids.finance, ids.a, () =>
+      query<{ name: string; company_id: string }>(
+        "SELECT name, company_id FROM payment_method ORDER BY name",
+      ),
+    );
+    expect(result.rows.map((row) => row.name)).toEqual([
+      "Efectivo",
+      "Tarjeta",
+      "Transferencia",
+    ]);
+    expect(result.rows.every((row) => row.company_id === ids.a)).toBe(true);
+  });
+  it("permite administrar métodos a finanzas y bloquea a ventas", async () => {
+    await scoped(ids.finance, ids.a, () =>
+      query(
+        "INSERT INTO payment_method(company_id, name) VALUES ($1, 'Cheque')",
+        [ids.a],
+      ),
+    );
+    await expect(
+      scoped(ids.sales, ids.a, () =>
+        query(
+          "INSERT INTO payment_method(company_id, name) VALUES ($1, 'Otro')",
+          [ids.a],
+        ),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query(
+          "INSERT INTO payment_method(company_id, name) VALUES ($1, ' transferencia ')",
+          [ids.a],
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+});
 describe("aislamiento y políticas con credencial real de ejecución", () => {
+  it("atribuye clientes al usuario autenticado y protege su identidad", async () => {
+    const customerId = "30000000-0000-4000-8000-000000000099";
+    await expect(
+      scoped(ids.sales, ids.a, () =>
+        query(
+          "INSERT INTO customer(id,company_id,name,created_by) VALUES($1,$2,'Falso',$3)",
+          [customerId, ids.a, ids.owner],
+        ),
+      ),
+    ).rejects.toThrow();
+    await scoped(ids.sales, ids.a, () =>
+      query(
+        "INSERT INTO customer(id,company_id,name,created_by) VALUES($1,$2,'Propio',$3)",
+        [customerId, ids.a, ids.sales],
+      ),
+    );
+    await expect(
+      scoped(ids.sales, ids.a, () =>
+        query("UPDATE customer SET created_by=$1 WHERE id=$2", [
+          ids.owner,
+          customerId,
+        ]),
+      ),
+    ).rejects.toThrow();
+    const members = await scoped(ids.viewer, ids.a, () =>
+      query<{ user_id: string }>(
+        "SELECT user_id FROM membership WHERE company_id=$1",
+        [ids.a],
+      ),
+    );
+    expect(members.rows.map((m) => m.user_id)).toContain(ids.sales);
+    await query("DELETE FROM customer WHERE id=$1", [customerId]);
+  });
   it("deniega datos sin contexto", async () => {
     await exec("BEGIN; SET LOCAL ROLE erp_runtime");
     try {
@@ -255,6 +339,25 @@ describe("invariantes financieras en PostgreSQL", () => {
       ),
     );
   });
+  it("permite actualizar la entrega de un pedido confirmado", async () => {
+    const result = await scoped(ids.sales, ids.a, () =>
+      query<{
+        delivery_status: string;
+        delivery_method: string;
+        delivery_date: string;
+      }>(
+        `UPDATE sales_order SET delivery_status='PROCESSING', delivery_method='LA_42',
+         delivery_date='2026-11-01', version=version+1 WHERE id=$1
+         RETURNING delivery_status, delivery_method, delivery_date::text`,
+        [ids.order],
+      ),
+    );
+    expect(result.rows[0]).toEqual({
+      delivery_status: "PROCESSING",
+      delivery_method: "LA_42",
+      delivery_date: "2026-11-01",
+    });
+  });
   it("conserva importes y líneas confirmadas", async () => {
     await expect(
       scoped(ids.sales, ids.a, () =>
@@ -273,14 +376,14 @@ describe("invariantes financieras en PostgreSQL", () => {
   it("acepta abono y bloquea sobrepago", async () => {
     await scoped(ids.finance, ids.a, () =>
       query(
-        "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key) VALUES($1,$2,$3,6000,'transferencia',now(),$4,'first')",
+        "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key,account_id) VALUES($1,$2,$3,6000,'transferencia',now(),$4,'first',(SELECT id FROM financial_account WHERE code='cash-company:'||$2::uuid::text))",
         [ids.payment, ids.a, ids.order, ids.finance],
       ),
     );
     await expect(
       scoped(ids.finance, ids.a, () =>
         query(
-          "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key) VALUES(gen_random_uuid(),$1,$2,5000,'transferencia',now(),$3,'excess')",
+          "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key,account_id) VALUES(gen_random_uuid(),$1,$2,5000,'transferencia',now(),$3,'excess',(SELECT id FROM financial_account WHERE code='cash-company:'||$1::uuid::text))",
           [ids.a, ids.order, ids.finance],
         ),
       ),
@@ -335,7 +438,7 @@ describe("invariantes financieras en PostgreSQL", () => {
     await expect(
       scoped(ids.finance, ids.a, () =>
         query(
-          "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key) VALUES(gen_random_uuid(),$1,$2,100,'efectivo',now(),$3,'cancelled')",
+          "INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key,account_id) VALUES(gen_random_uuid(),$1,$2,100,'efectivo',now(),$3,'cancelled',(SELECT id FROM financial_account WHERE code='cash-company:'||$1::uuid::text))",
           [ids.a, ids.order, ids.finance],
         ),
       ),
@@ -386,6 +489,27 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       const { database } = await import("@/shared/db/client");
       await database().$disconnect();
     });
+    it("espera una conexión disponible cuando el pool está ocupado", async () => {
+      const { actorTransaction } = await import("@/shared/db/context");
+      let started = 0;
+      let releaseReady!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        releaseReady = resolve;
+      });
+      const occupied = Array.from({ length: 2 }, () =>
+        actorTransaction(ids.owner, async (tx) => {
+          if (++started === 2) releaseReady();
+          await tx.$queryRaw`SELECT pg_sleep(3)::text`;
+        }),
+      );
+      await ready;
+      const queued = actorTransaction(ids.owner, async (tx) => {
+        const rows = await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok`;
+        return rows[0].ok;
+      });
+      expect(await queued).toBe(1);
+      await Promise.all(occupied);
+    }, 12000);
     it("crea cliente, producto y pedido fraccionario desde los servicios", async () => {
       const { saveCustomer } = await import("@/modules/crm/service");
       const { saveProduct } = await import("@/modules/catalog/service");
@@ -398,12 +522,38 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       });
       const product = await saveProduct(ids.sales, "delitte", {
         name: "Nuez kg",
-        sku: "KG-SERVICE",
         unit: "kg",
         allows_fractional: true,
         price_cents: "200.00",
         active: true,
       });
+      expect(product.sku).toMatch(/^NUEZ-KG-[A-F0-9]{12}$/);
+      const duplicate = await saveProduct(ids.sales, "delitte", {
+        name: "Nuez kg",
+        unit: "kg",
+        allows_fractional: true,
+        price_cents: "200.00",
+        active: true,
+      });
+      expect(duplicate.sku).not.toBe(product.sku);
+      const updated = await saveProduct(ids.sales, "delitte", {
+        id: product.id,
+        name: "Nuez renombrada",
+        unit: "kg",
+        allows_fractional: true,
+        price_cents: "200.00",
+        active: true,
+      });
+      expect(updated.sku).toBe(product.sku);
+      expect(() =>
+        saveProduct(ids.sales, "delitte", {
+          name: "Unidad inválida",
+          unit: "inventada",
+          allows_fractional: false,
+          price_cents: "1.00",
+          active: true,
+        }),
+      ).toThrow();
       const order = await saveOrder(ids.sales, "delitte", {
         customer_id: customer.id,
         discount: "10.00",
@@ -413,6 +563,25 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       serviceOrder = order.id;
       expect(order.total_cents).toBe(10000n);
       await transitionOrder(ids.sales, "delitte", order.id, "CONFIRMED");
+    });
+    it("guarda y recupera los datos de entrega de un pedido confirmado", async () => {
+      const { saveDelivery, getOrder } =
+        await import("@/modules/orders/service");
+      const before = await getOrder(ids.sales, "delitte", serviceOrder);
+      await saveDelivery(ids.sales, "delitte", serviceOrder, {
+        version: String(before.version),
+        delivery_status: "PROCESSING",
+        delivery_method: "HOME",
+        delivery_address: "Calle de prueba 123",
+        delivery_date: "2026-11-01",
+      });
+      const after = await getOrder(ids.sales, "delitte", serviceOrder);
+      expect(after.delivery_status).toBe("PROCESSING");
+      expect(after.delivery_method).toBe("HOME");
+      expect(after.delivery_address).toBe("Calle de prueba 123");
+      expect(after.delivery_date?.toISOString()).toBe(
+        "2026-11-01T00:00:00.000Z",
+      );
     });
     it("rechaza referencias de otra empresa y permisos manipulados", async () => {
       const { saveCustomer } = await import("@/modules/crm/service");
@@ -442,6 +611,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
           "70000000-0000-4000-8000-000000000002",
         ].map((key) =>
           recordPayment(ids.finance, "delitte", {
+            account_id: cashAccountId,
             order_id: serviceOrder,
             amount: "60.00",
             method: "Transferencia",
@@ -468,6 +638,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       );
       const { recordPayment } = await import("@/modules/payments/service");
       const again = await recordPayment(ids.finance, "delitte", {
+        account_id: cashAccountId,
         order_id: serviceOrder,
         amount: "60.00",
         method: "Transferencia",
@@ -481,13 +652,19 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       const { saveExpense } = await import("@/modules/expenses/service");
       const { dashboard } = await import("@/modules/dashboard/service");
       await saveExpense(ids.finance, "delitte", {
+        account_id: testCreditId,
         concept: "Transporte",
-        category: "Logística",
-        responsible: "Equipo",
+        category: "Transporte y logística",
+        responsible: "Laura",
+        payment_type: "Tarjeta de crédito",
         amount: "12.34",
         spent_at: "2026-10-24T10:00",
         active: true,
       });
+      const saved = await query<{ payment_type: string }>(
+        "SELECT payment_type FROM expense WHERE concept = 'Transporte'",
+      );
+      expect(saved.rows[0].payment_type).toBe("Tarjeta de crédito");
       const result = await dashboard(
         ids.finance,
         "delitte",
@@ -547,6 +724,297 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         "SELECT * FROM company WHERE slug='empresa-nueva'",
       );
       expect(result.rows).toHaveLength(1);
+    });
+  },
+);
+
+describe("privacidad de movimientos y cuentas", () => {
+  it("permite seleccionar cuentas del dueño pero protege gastos y auditorías ajenos", async () => {
+    const own = await scoped(ids.sales, ids.a, () =>
+      query<{ id: string }>(
+        "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Propio Laura','Otros',100,now(),'Laura',$2,$3) RETURNING id",
+        [ids.a, ids.sales, testCreditId],
+      ),
+    );
+    const other = await scoped(ids.owner, ids.a, () =>
+      query<{ id: string }>(
+        "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Privado dueño','Otros',200,now(),'Dueño',$2,$3) RETURNING id",
+        [ids.a, ids.owner, testCreditId],
+      ),
+    );
+    const visible = await scoped(ids.sales, ids.a, () =>
+      query<{ id: string }>("SELECT id FROM expense"),
+    );
+    expect(visible.rows.some((r) => r.id === own.rows[0].id)).toBe(true);
+    expect(visible.rows.some((r) => r.id === other.rows[0].id)).toBe(false);
+    const changed = await scoped(ids.sales, ids.a, () =>
+      query("UPDATE expense SET amount_cents=1 WHERE id=$1 RETURNING id", [
+        other.rows[0].id,
+      ]),
+    );
+    expect(changed.rows).toHaveLength(0);
+    await expect(
+      scoped(ids.sales, ids.a, () =>
+        query(
+          "UPDATE financial_account SET name='Ajena' WHERE id=$1 RETURNING id",
+          [testCreditId],
+        ),
+      ).then((r) => {
+        if (!r.rows.length) throw new Error("denied");
+      }),
+    ).rejects.toThrow();
+    const otherCash = (
+      await query<{ id: string }>(
+        "SELECT id FROM financial_account WHERE code=$1",
+        [`cash-company:${ids.b}`],
+      )
+    ).rows[0].id;
+    await expect(
+      scoped(ids.sales, ids.a, () =>
+        query(
+          "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Cruce','Otros',100,now(),'Laura',$2,$3)",
+          [ids.a, ids.sales, otherCash],
+        ),
+      ),
+    ).rejects.toThrow();
+    await scoped(ids.owner, ids.a, () =>
+      query("UPDATE expense SET active=false WHERE id IN ($1,$2)", [
+        own.rows[0].id,
+        other.rows[0].id,
+      ]),
+    );
+  });
+  it("restringe funciones y tablas nuevas ante la API pública y sin contexto", async () => {
+    const privileges = await query<{ allowed: boolean }>(
+      "SELECT has_table_privilege('authenticated','financial_account','SELECT') OR has_table_privilege('anon','credit_card_payment','SELECT') AS allowed",
+    );
+    expect(privileges.rows[0].allowed).toBe(false);
+    const total = await scoped(ids.outsider, ids.a, () =>
+      query<{ total: string }>(
+        "SELECT erp_private.order_paid($1)::text AS total",
+        [ids.order],
+      ),
+    );
+    expect(total.rows[0].total).toBe("0");
+    expect(
+      (
+        await scoped(ids.owner, "", () =>
+          query("SELECT * FROM financial_account"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+  });
+});
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "cuentas integradas en los servicios",
+  () => {
+    let debit: string;
+    let credit: string;
+    let sale: string;
+    let expenseId: string;
+    let repayment: string;
+    const paymentTime = "2026-11-06T10:00";
+    it("crea las siete cuentas una sola vez y las comparte con saldos independientes", async () => {
+      const { initializeOwnerAccounts, accountOverview, accountOptions } =
+        await import("@/modules/accounts/service");
+      await initializeOwnerAccounts(ids.owner, "delitte");
+      await initializeOwnerAccounts(ids.owner, "delitte");
+      const own = await accountOverview(ids.owner, "delitte");
+      const preset = own.accounts.filter((a) =>
+        a.code.startsWith(`owner:${ids.owner}:`),
+      );
+      expect(preset).toHaveLength(7);
+      debit = preset.find((a) => a.name === "BBVA · Débito")!.id;
+      credit = preset.find((a) => a.name === "BBVA · Crédito")!.id;
+      expect(
+        (await accountOptions(ids.sales, "delitte")).some(
+          (a) => a.id === debit,
+        ),
+      ).toBe(true);
+      const other = await accountOverview(ids.owner, "otra");
+      expect(other.accounts.find((a) => a.id === debit)?.balance).toBe(0n);
+      expect(other.accounts.find((a) => a.id === credit)?.balance).toBe(0n);
+      await expect(
+        initializeOwnerAccounts(ids.sales, "delitte"),
+      ).rejects.toThrow();
+    });
+    it("conserva el total del pedido sin revelar cobros ajenos ni permitir sobrepagos", async () => {
+      const { saveOrder, transitionOrder, getOrder } =
+        await import("@/modules/orders/service");
+      const { recordPayment, listPayments, reversePayment } =
+        await import("@/modules/payments/service");
+      const order = await saveOrder(ids.sales, "delitte", {
+        customer_id: ids.customerA,
+        discount: "0",
+        shipping: "0",
+        items: [{ product_id: ids.product, quantity: "1", price: "100" }],
+      });
+      sale = order.id;
+      await transitionOrder(ids.sales, "delitte", sale, "CONFIRMED");
+      const input = {
+        order_id: sale,
+        account_id: debit,
+        amount: "60",
+        method: "Transferencia",
+        paid_at: paymentTime,
+        idempotency_key: "90000000-0000-4000-8000-000000000001",
+      };
+      const ownerPayment = await recordPayment(ids.owner, "delitte", input);
+      const detail = await getOrder(ids.sales, "delitte", sale);
+      expect(detail.paid_cents).toBe(6000n);
+      expect(detail.payments).toHaveLength(0);
+      await expect(
+        recordPayment(ids.sales, "delitte", {
+          ...input,
+          amount: "50",
+          idempotency_key: "90000000-0000-4000-8000-000000000002",
+        }),
+      ).rejects.toThrow("supera");
+      await expect(
+        reversePayment(ids.sales, "delitte", ownerPayment.id, "Ajeno"),
+      ).rejects.toThrow();
+      await recordPayment(ids.sales, "delitte", {
+        ...input,
+        amount: "40",
+        idempotency_key: "90000000-0000-4000-8000-000000000003",
+      });
+      expect(
+        (await listPayments(ids.sales, "delitte")).every(
+          (p) => p.created_by === ids.sales,
+        ),
+      ).toBe(true);
+      expect((await getOrder(ids.sales, "delitte", sale)).paid_cents).toBe(
+        10000n,
+      );
+      const { listOrders } = await import("@/modules/orders/service");
+      expect(
+        (await listOrders(ids.sales, "delitte")).find((o) => o.id === sale)
+          ?.paid_cents,
+      ).toBe(10000n);
+    });
+    it("un gasto a crédito crea deuda; el pago reduce deuda y banco sin sumar otro gasto", async () => {
+      const { saveExpense, listExpenses } =
+        await import("@/modules/expenses/service");
+      const { accountOverview, payCreditCard } =
+        await import("@/modules/accounts/service");
+      const { dashboard } = await import("@/modules/dashboard/service");
+      const expense = await saveExpense(ids.sales, "delitte", {
+        account_id: credit,
+        concept: "Compra TDC Laura",
+        category: "Otros",
+        responsible: "Laura",
+        amount: "20",
+        spent_at: paymentTime,
+        active: true,
+      });
+      expenseId = expense.id;
+      expect(expense.payment_type).toBe("Tarjeta de crédito");
+      expect(
+        (await listExpenses(ids.sales, "delitte")).every(
+          (e) => e.created_by === ids.sales,
+        ),
+      ).toBe(true);
+      const before = await dashboard(
+        ids.owner,
+        "delitte",
+        "2026-11-06",
+        "2026-11-06",
+      );
+      const input = {
+        source_account_id: debit,
+        credit_account_id: credit,
+        amount: "10",
+        paid_at: paymentTime,
+        reference: "Pago parcial",
+        idempotency_key: "90000000-0000-4000-8000-000000000004",
+      };
+      const paid = await payCreditCard(ids.owner, "delitte", input);
+      repayment = paid.id;
+      expect((await payCreditCard(ids.owner, "delitte", input)).id).toBe(
+        paid.id,
+      );
+      await expect(
+        payCreditCard(ids.owner, "delitte", { ...input, amount: "11" }),
+      ).rejects.toThrow();
+      const overview = await accountOverview(ids.owner, "delitte");
+      expect(overview.accounts.find((a) => a.id === credit)?.balance).toBe(
+        1000n,
+      );
+      expect(overview.accounts.find((a) => a.id === debit)?.balance).toBe(
+        9000n,
+      );
+      expect(
+        (await dashboard(ids.owner, "delitte", "2026-11-06", "2026-11-06"))
+          .spent,
+      ).toBe(before.spent);
+      expect(
+        (await accountOverview(ids.owner, "otra")).accounts.find(
+          (a) => a.id === debit,
+        )?.balance,
+      ).toBe(0n);
+      const limited = await accountOverview(ids.sales, "delitte");
+      expect(limited.accounts.every((a) => a.balance === null)).toBe(true);
+      expect(limited.cardPayments).toHaveLength(0);
+      await expect(
+        payCreditCard(ids.sales, "delitte", {
+          ...input,
+          idempotency_key: "90000000-0000-4000-8000-000000000005",
+        }),
+      ).rejects.toThrow();
+    });
+    it("las correcciones de gastos y la anulación de pagos recalculan saldos", async () => {
+      const { saveExpense } = await import("@/modules/expenses/service");
+      const { accountOverview, cancelCardPayment, saveAccount } =
+        await import("@/modules/accounts/service");
+      await cancelCardPayment(
+        ids.owner,
+        "delitte",
+        repayment,
+        "Registro equivocado",
+      );
+      await saveExpense(ids.sales, "delitte", {
+        id: expenseId,
+        account_id: credit,
+        concept: "Compra TDC Laura",
+        category: "Otros",
+        responsible: "Laura",
+        amount: "30",
+        spent_at: paymentTime,
+        active: true,
+      });
+      let data = await accountOverview(ids.owner, "delitte");
+      expect(data.accounts.find((a) => a.id === credit)?.balance).toBe(3000n);
+      expect(data.accounts.find((a) => a.id === debit)?.balance).toBe(10000n);
+      await saveExpense(ids.sales, "delitte", {
+        id: expenseId,
+        account_id: credit,
+        concept: "Compra TDC Laura",
+        category: "Otros",
+        responsible: "Laura",
+        amount: "30",
+        spent_at: paymentTime,
+        active: false,
+      });
+      await saveAccount(ids.owner, "delitte", {
+        id: credit,
+        name: "BBVA · Crédito",
+        type: "CREDIT",
+        active: false,
+      });
+      await expect(
+        saveExpense(ids.sales, "delitte", {
+          account_id: credit,
+          concept: "Inactiva",
+          category: "Otros",
+          responsible: "Laura",
+          amount: "1",
+          spent_at: paymentTime,
+          active: true,
+        }),
+      ).rejects.toThrow("activa");
+      data = await accountOverview(ids.owner, "delitte");
+      expect(data.accounts.find((a) => a.id === credit)?.balance).toBe(0n);
     });
   },
 );

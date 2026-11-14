@@ -9,6 +9,7 @@ import {
   CreditCard,
   ReceiptText,
   Settings2,
+  Wallet,
 } from "lucide-react";
 const entries = [
   ["", "Resumen", LayoutDashboard],
@@ -16,6 +17,7 @@ const entries = [
   ["/productos", "Productos", Package],
   ["/pedidos", "Pedidos", ShoppingBag],
   ["/pagos", "Pagos", CreditCard],
+  ["/cuentas", "Cuentas", Wallet],
   ["/gastos", "Gastos", ReceiptText],
   ["/configuracion", "Configuración", Settings2],
 ] as const;

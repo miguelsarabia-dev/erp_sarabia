@@ -23,7 +23,7 @@ Las funciones SECURITY DEFINER tienen un propósito acotado, `search_path` vací
 
 | Entidad             | Relación y protección                                                                                                                                     |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Perfil              | UUID de Supabase Auth; FK a `auth.users` cuando ese esquema existe. Borrado restringido para preservar historia.                                          |
+| Perfil              | UUID de la identidad local o de Supabase Auth. Las membresías y operadores referencian el perfil; no hay FK directa a `auth.users` durante las pruebas locales.                                          |
 | Empresa y membresía | Membresía única por empresa/usuario; dueño protegido; estado activo consultado en cada operación.                                                         |
 | Invitación          | Correo normalizado, hash SHA-256 del token aleatorio, rol, vencimiento y aceptación única. No se devuelve el token en las listas.                         |
 | Cliente y producto  | Datos privados de empresa; desactivación conserva referencias históricas. SKU único por empresa.                                                          |
@@ -39,7 +39,7 @@ Las claves y autores originales son inmutables. El dueño no puede eliminarse ni
 | -------------------------------------- | ----- | ----- | ------- | -------- | -------- |
 | Leer información operativa y dashboard | Sí    | Sí    | Sí      | Sí       | Sí       |
 | Clientes, productos, pedidos           | Sí    | Sí    | Sí      | Lectura  | Lectura  |
-| Pagos, reversos y gastos               | Sí    | Sí    | Lectura | Sí       | Lectura  |
+| Pagos, reversos y gastos               | Sí    | Propios | Propios | Propios | Lectura propia |
 | Miembros no dueños e invitaciones      | Sí    | Sí    | No      | No       | No       |
 | Nombre y zona horaria de empresa       | Sí    | No    | No      | No       | No       |
 
@@ -59,3 +59,14 @@ Las claves y autores originales son inmutables. El dueño no puede eliminarse ni
 Los sprints aprobados se reflejan en los módulos: base segura → CRM/catálogo → pedidos → finanzas/dashboard → verificación. La moneda inicial y el alcance están cerrados. Los insumos de puesta en marcha son el usuario operador, correos invitados, proyecto Supabase, proyecto Vercel y datos reales.
 
 Reembolsos reales, impuestos, saldo a favor, inventario, CFDI, costos y margen requieren nuevas reglas de negocio antes de incorporarse. No están inferidos por el modelo actual. Las listas tienen páginas de 200 registros. El selector de pedidos consulta el catálogo completo; para catálogos grandes convendrá sustituirlo por búsqueda remota.
+
+
+## Cuentas bancarias y efectivo
+
+`financial_account` conserva las cuentas de débito y TDC del dueño sin asociarlas a una empresa. Se pueden seleccionar dentro de empresas donde su titular tenga membresía OWNER activa. Esta disponibilidad automática es la regla inicial; la configuración individual por empresa y la vista corporativa quedan pendientes. Las cajas de efectivo sí tienen `company_id`, con `holder_id` opcional para distinguir efectivo de empresa y personal. La migración crea cajas para empresas y membresías existentes; un trigger privado las crea para nuevas membresías.
+
+Cada cobro y gasto nuevo requiere `account_id`. Los registros históricos quedan sin cuenta hasta una decisión explícita de conciliación y no forman parte de los saldos de cuentas. Los cobros sólo admiten efectivo o débito. Los gastos a TDC incrementan la deuda. `credit_card_payment` descuenta la cuenta de origen y la deuda de la tarjeta sin crear otro gasto. Puede anularse con motivo, conservando auditoría e identidad inmutable. Los pagos superiores a la deuda generan saldo a favor; no existe control de límite, corte o vencimiento de tarjetas.
+
+Los saldos inician en cero, se calculan con centavos enteros y se filtran por empresa: efectivo/débito = cobros vigentes − gastos activos − pagos de TDC; TDC = gastos activos − pagos de TDC. Gastos corregidos, cobros revertidos y pagos de TDC anulados recalculan el saldo. No se impide registrar egresos sin fondos porque la apertura inicia en cero y aún no hay conciliación ni aportaciones.
+
+Sólo OWNER administra cuentas, consulta todos los movimientos y ve saldos de cuentas. Los demás miembros ven únicamente sus cobros y gastos; Ventas, Admin y Finanzas pueden registrarlos y corregirlos. Las políticas RLS aplican también a auditoría y reversos. Los pedidos permanecen visibles y utilizan funciones privadas de agregación que devuelven sólo el total cobrado, comprobando actor y empresa. Los bloqueos y triggers de pago/cancelación usan ese total para evitar sobrecobros al ocultar movimientos ajenos.

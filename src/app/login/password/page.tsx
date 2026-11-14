@@ -1,3 +1,4 @@
+import { localAuthEnabled } from "@/modules/identity/local";
 import { passwordAction } from "@/app/actions";
 import { authClient } from "@/modules/identity/supabase";
 import { redirect } from "next/navigation";
@@ -9,6 +10,7 @@ export default async function Password({
 }: {
   searchParams: Promise<{ message?: string }>;
 }) {
+  if (localAuthEnabled()) redirect("/login");
   const client = await authClient();
   const {
     data: { user },

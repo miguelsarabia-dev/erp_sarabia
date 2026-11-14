@@ -1,7 +1,9 @@
 import { requireActor } from "@/modules/identity/service";
+import { listPaymentMethods } from "@/modules/payments/service";
 import { companyOverview } from "@/modules/companies/service";
 import {
   settingsAction,
+  paymentMethodAction,
   inviteAction,
   memberAction,
   revokeInviteAction,
@@ -25,6 +27,7 @@ export default async function Settings({
     companyOverview(actor.id, company),
     searchParams,
   ]);
+  const paymentMethods = await listPaymentMethods(actor.id, company);
   return (
     <>
       <PageHeading
@@ -58,6 +61,54 @@ export default async function Settings({
               {ctx.name} · MXN · {ctx.timezone}
             </p>
           )}
+        </div>
+      </Panel>
+      <Panel title="Métodos de pago">
+        <div className="panel-body">
+          {can(ctx.role, "finance.write") ? (
+            <form action={paymentMethodAction.bind(null, company)}>
+              <div className="form-grid">
+                <Field label="Nuevo método de pago">
+                  <Input name="name" required maxLength={200} />
+                </Field>
+                <Toggle name="active" label="Activo" />
+              </div>
+              <div className="form-actions">
+                <Submit>Agregar método</Submit>
+              </div>
+            </form>
+          ) : null}
+          {paymentMethods.map((method) => (
+            <div key={method.id} className="mt-4">
+              {can(ctx.role, "finance.write") ? (
+                <form action={paymentMethodAction.bind(null, company)}>
+                  <input type="hidden" name="id" value={method.id} />
+                  <div className="form-grid">
+                    <Field label={`Nombre de ${method.name}`}>
+                      <Input
+                        name="name"
+                        defaultValue={method.name}
+                        required
+                        maxLength={200}
+                      />
+                    </Field>
+                    <Toggle
+                      name="active"
+                      label="Activo"
+                      checked={method.active}
+                    />
+                  </div>
+                  <div className="form-actions">
+                    <Submit variant="outline">Guardar método</Submit>
+                  </div>
+                </form>
+              ) : (
+                <p>
+                  {method.name} · {method.active ? "Activo" : "Inactivo"}
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       </Panel>
       {can(ctx.role, "members.write") ? (

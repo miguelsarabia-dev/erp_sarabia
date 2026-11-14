@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireActor } from "@/modules/identity/service";
-import { companyOverview } from "@/modules/companies/service";
+import { companyContext } from "@/modules/companies/service";
 import { Nav } from "@/shared/ui/nav";
 import { logoutAction } from "@/app/actions";
 import { Button } from "@/shared/ui/button";
@@ -15,7 +15,7 @@ export default async function CompanyLayout({
 }) {
   const { company } = await params;
   const actor = await requireActor();
-  const { ctx } = await companyOverview(actor.id, company);
+  const ctx = await companyContext(actor.id, company);
   return (
     <div className="app-shell">
       <aside className="sidebar">

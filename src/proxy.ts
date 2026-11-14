@@ -3,6 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   if (
+    process.env.AUTH_MODE === "local" ||
+    (!process.env.AUTH_MODE && process.env.NODE_ENV === "development")
+  )
+    return response;
+  if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   )

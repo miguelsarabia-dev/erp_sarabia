@@ -1,4 +1,11 @@
-import type { ComponentProps, ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  type ComponentProps,
+  type ReactNode,
+  type ReactElement,
+} from "react";
 import { cn } from "./button";
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn("input", className)} {...props} />;
@@ -12,11 +19,21 @@ export function Field({
   children: ReactNode;
   hint?: string;
 }) {
+  const labelId = useId();
+  const hintId = `${labelId}-hint`;
+  const control = isValidElement(children)
+    ? cloneElement(children as ReactElement<ComponentProps<"input">>, {
+        ...((children.props as ComponentProps<"input">)["aria-label"]
+          ? {}
+          : { "aria-labelledby": labelId }),
+        ...(hint ? { "aria-describedby": hintId } : {}),
+      })
+    : children;
   return (
     <label className="field">
-      <span>{label}</span>
-      {children}
-      {hint ? <small>{hint}</small> : null}
+      <span id={labelId}>{label}</span>
+      {control}
+      {hint ? <small id={hintId}>{hint}</small> : null}
     </label>
   );
 }

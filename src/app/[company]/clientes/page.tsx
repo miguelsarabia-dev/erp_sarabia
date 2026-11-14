@@ -1,7 +1,8 @@
+import { UserSelect, selectedUser, userName } from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import { requireActor } from "@/modules/identity/service";
 import { listCustomers } from "@/modules/crm/service";
-import { companyOverview } from "@/modules/companies/service";
+import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { CustomerForm } from "@/modules/crm/form";
 import { can } from "@/shared/permissions";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
@@ -12,15 +13,22 @@ export default async function Customers({
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ q?: string; message?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    message?: string;
+    page?: string;
+    user?: string;
+  }>;
 }) {
   const { company } = await params;
-  const { q = "", message, page: rawPage } = await searchParams;
+  const { q = "", message, page: rawPage, user: rawUser } = await searchParams;
   const page = pageNumber(rawPage);
   const actor = await requireActor();
+  const users = await companyUsers(actor.id, company);
+  const user = selectedUser(rawUser, users, true);
   const [{ ctx }, customers] = await Promise.all([
     companyOverview(actor.id, company),
-    listCustomers(actor.id, company, q, page),
+    listCustomers(actor.id, company, q, page, user),
   ]);
   const edit = can(ctx.role, "sales.write");
   return (
@@ -52,6 +60,7 @@ export default async function Customers({
           aria-label="Buscar clientes"
           className="max-w-sm"
         />
+        <UserSelect users={users} value={user} allowUnassigned />
         <Button variant="outline">Buscar</Button>
       </form>
       <Panel
@@ -64,7 +73,8 @@ export default async function Customers({
                 <h3>{c.name}</h3>
                 <p className="record-note">
                   {[c.email, c.phone].filter(Boolean).join(" · ") ||
-                    "Sin datos de contacto"}
+                    "Sin datos de contacto"}{" "}
+                  · Registrado por: {userName(users, c.created_by)}
                 </p>
               </div>
               <span className="badge">{c.active ? "Activo" : "Inactivo"}</span>
@@ -88,7 +98,12 @@ export default async function Customers({
           </Empty>
         ) : null}
       </Panel>
-      <Pagination page={page} hasMore={customers.length === 200} query={q} />
+      <Pagination
+        page={page}
+        hasMore={customers.length === 200}
+        query={q}
+        user={user}
+      />
     </>
   );
 }

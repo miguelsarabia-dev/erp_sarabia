@@ -1,7 +1,9 @@
+import { UserFilter, selectedUser, userName } from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import { requireActor } from "@/modules/identity/service";
 import { listExpenses } from "@/modules/expenses/service";
-import { companyOverview } from "@/modules/companies/service";
+import { companyUsers, companyOverview } from "@/modules/companies/service";
+import { accountOptions } from "@/modules/accounts/service";
 import { ExpenseForm } from "@/modules/expenses/form";
 import { can } from "@/shared/permissions";
 import { money } from "@/shared/money";
@@ -13,17 +15,21 @@ export default async function Expenses({
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ message?: string; page?: string }>;
+  searchParams: Promise<{ message?: string; page?: string; user?: string }>;
 }) {
   const { company } = await params;
   const actor = await requireActor();
-  const page = pageNumber((await searchParams).page);
+  const query = await searchParams;
+  const page = pageNumber(query.page);
+  const users = await companyUsers(actor.id, company);
+  const user = selectedUser(query.user, users);
   const [{ ctx }, expenses, { message }] = await Promise.all([
     companyOverview(actor.id, company),
-    listExpenses(actor.id, company, page),
+    listExpenses(actor.id, company, page, user),
     searchParams,
   ]);
-  const edit = can(ctx.role, "finance.write");
+  const edit = can(ctx.role, "cash.write");
+  const accounts = await accountOptions(actor.id, company);
   return (
     <>
       <PageHeading
@@ -40,11 +46,20 @@ export default async function Expenses({
               <span className="link">＋ Nuevo</span>
             </summary>
             <div className="editor-body">
-              <ExpenseForm slug={company} timezone={ctx.timezone} />
+              <ExpenseForm
+                slug={company}
+                timezone={ctx.timezone}
+                accounts={accounts}
+              />
             </div>
           </details>
         </Panel>
       ) : null}
+      {ctx.role === "OWNER" ? (
+        <UserFilter users={users} value={user} />
+      ) : (
+        <p className="subtitle mb-4">Tus gastos registrados</p>
+      )}
       <Panel
         title={`Historial · ${expenses.length}${expenses.length === 200 ? " (más recientes)" : ""}`}
       >
@@ -58,7 +73,9 @@ export default async function Expenses({
                 </h3>
                 <p className="record-note">
                   {e.category} · {localDate(e.spent_at, ctx.timezone)} ·{" "}
-                  {e.responsible}
+                  {e.responsible} · {e.payment_type ?? "Pago sin registrar"} ·{" "}
+                  {e.account?.name ?? "Sin cuenta asignada"} · Registrado por:{" "}
+                  {userName(users, e.created_by)}
                 </p>
               </div>
               <span className="font-medium">{money(e.amount_cents)}</span>
@@ -69,6 +86,7 @@ export default async function Expenses({
                   slug={company}
                   timezone={ctx.timezone}
                   expense={e}
+                  accounts={accounts}
                 />
               ) : (
                 <p>Responsable: {e.responsible}</p>
@@ -80,7 +98,7 @@ export default async function Expenses({
           <Empty>Registra gastos para completar la vista de tu empresa.</Empty>
         ) : null}
       </Panel>
-      <Pagination page={page} hasMore={expenses.length === 200} />
+      <Pagination page={page} hasMore={expenses.length === 200} user={user} />
     </>
   );
 }

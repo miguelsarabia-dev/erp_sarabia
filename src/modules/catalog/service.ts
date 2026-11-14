@@ -1,12 +1,15 @@
 import "server-only";
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { sellableUnitValues, skuPrefix } from "./catalog";
 import { text, id, amount, must } from "@/shared/validation";
 import { companyTransaction, audit } from "@/shared/db/context";
 export const productSchema = z.object({
   id: id.optional(),
   name: text,
-  sku: text,
-  unit: text,
+  unit: z.enum(sellableUnitValues, {
+    error: "Selecciona una unidad vendible del catálogo.",
+  }),
   allows_fractional: z.boolean(),
   price_cents: amount,
   active: z.boolean().default(true),
@@ -36,7 +39,11 @@ export function saveProduct(actor: string, slug: string, input: unknown) {
           data,
         })
       : await tx.product.create({
-          data: { ...data, company_id: ctx.companyId },
+          data: {
+            ...data,
+            sku: `${skuPrefix(data.name)}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`,
+            company_id: ctx.companyId,
+          },
         });
     await audit(
       tx,

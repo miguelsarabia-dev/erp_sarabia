@@ -1,5 +1,5 @@
 import EmbeddedPostgres from "embedded-postgres";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -46,11 +46,12 @@ try {
   await db.createDatabase("erp_e2e");
   const admin = db.getPgClient("erp_e2e");
   await admin.connect();
-  for (const path of [
-    "202610240001_initial",
-    "202610240002_security",
-    "202610260001_invitation_function_grants",
-  ])
+  for (const path of (
+    await readdir("prisma/migrations", { withFileTypes: true })
+  )
+    .filter((p) => p.isDirectory())
+    .map((p) => p.name)
+    .sort())
     await admin.query(
       await readFile(`prisma/migrations/${path}/migration.sql`, "utf8"),
     );
@@ -66,6 +67,7 @@ try {
   auth = await testAuthServer();
   const env = {
     ...process.env,
+    AUTH_MODE: "supabase",
     NEXT_PUBLIC_SUPABASE_URL: auth.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "test-publishable-key",
     SUPABASE_SECRET_KEY: "test-secret-key",

@@ -8,14 +8,17 @@ export function Pagination({
   page,
   hasMore,
   query = "",
+  user = "",
 }: {
   page: number;
   hasMore: boolean;
   query?: string;
+  user?: string;
 }) {
   function url(n: number) {
     const p = new URLSearchParams({ page: String(n) });
     if (query) p.set("q", query);
+    if (user) p.set("user", user);
     return `?${p}`;
   }
   return page > 1 || hasMore ? (

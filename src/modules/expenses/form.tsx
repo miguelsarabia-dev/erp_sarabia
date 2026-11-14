@@ -2,16 +2,19 @@ import type { Expense } from "@/generated/prisma/client";
 import { expenseAction } from "@/app/actions";
 import { decimal } from "@/shared/money";
 import { localInput } from "@/shared/dates";
-import { Input, Field, Toggle } from "@/shared/ui/forms";
+import { Input, Field, Select, Toggle } from "@/shared/ui/forms";
+import { expenseCategories, expenseResponsibles } from "./catalog";
 import { Submit } from "@/shared/ui/submit";
 export function ExpenseForm({
   slug,
   timezone,
   expense,
+  accounts,
 }: {
   slug: string;
   timezone: string;
   expense?: Expense;
+  accounts: { id: string; name: string; type: string; active: boolean }[];
 }) {
   return (
     <form action={expenseAction.bind(null, slug)}>
@@ -21,12 +24,28 @@ export function ExpenseForm({
           <Input name="concept" defaultValue={expense?.concept} required />
         </Field>
         <Field label="Categoría">
-          <Input
+          <Select
             name="category"
-            defaultValue={expense?.category}
-            placeholder="Ej. transporte"
+            defaultValue={expense?.category ?? ""}
             required
-          />
+          >
+            <option value="" disabled>
+              Selecciona una categoría
+            </option>
+            {expense &&
+              !expenseCategories.some(
+                (value) => value === expense.category,
+              ) && (
+                <option value={expense.category}>
+                  {expense.category} (anterior)
+                </option>
+              )}
+            {expenseCategories.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Importe (MXN)">
           <Input
@@ -47,12 +66,60 @@ export function ExpenseForm({
           />
         </Field>
         <Field label="Responsable">
-          <Input
+          <Select
             name="responsible"
-            defaultValue={expense?.responsible}
+            defaultValue={expense?.responsible ?? ""}
             required
-          />
+          >
+            <option value="" disabled>
+              Selecciona un responsable
+            </option>
+            {expense &&
+              !expenseResponsibles.some(
+                (value) => value === expense.responsible,
+              ) && (
+                <option value={expense.responsible}>
+                  {expense.responsible} (anterior)
+                </option>
+              )}
+            {expenseResponsibles.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
         </Field>
+        <Field
+          label="Cuenta o efectivo de origen"
+          hint="Las compras con tarjeta de crédito incrementan su saldo pendiente de pago."
+        >
+          <Select
+            name="account_id"
+            defaultValue={expense?.account_id ?? ""}
+            required={!expense || !!expense.account_id}
+          >
+            <option value="" disabled={!expense || !!expense.account_id}>
+              {expense
+                ? "Sin cuenta (registro anterior)"
+                : "Selecciona el origen del dinero"}
+            </option>
+            {accounts
+              .filter((a) => a.active || a.id === expense?.account_id)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.active ? "" : " (inactiva)"}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        {expense && !expense.account_id ? (
+          <input
+            type="hidden"
+            name="payment_type"
+            value={expense.payment_type ?? ""}
+          />
+        ) : null}
         <Toggle
           name="active"
           label="Incluir en gastos activos"

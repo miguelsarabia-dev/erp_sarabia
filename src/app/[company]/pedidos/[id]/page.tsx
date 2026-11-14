@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { requireActor } from "@/modules/identity/service";
 import { getOrder, orderOptions } from "@/modules/orders/service";
-import { companyOverview } from "@/modules/companies/service";
+import { accountOptions } from "@/modules/accounts/service";
+import { listPaymentMethods } from "@/modules/payments/service";
+import { companyContext } from "@/modules/companies/service";
 import { OrderEditor } from "@/modules/orders/editor";
-import { transitionAction, paymentAction } from "@/app/actions";
+import { transitionAction, paymentAction, deliveryAction } from "@/app/actions";
 import { can } from "@/shared/permissions";
 import { money, decimal } from "@/shared/money";
 import { localInput, localDate } from "@/shared/dates";
 import { PageHeading, Panel, Status } from "@/shared/ui/page";
-import { Field, Input, Notice } from "@/shared/ui/forms";
+import { Field, Input, Notice, Select } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
 export default async function OrderDetail({
   params,
@@ -19,21 +21,24 @@ export default async function OrderDetail({
 }) {
   const { company, id } = await params;
   const actor = await requireActor();
-  const [{ ctx }, order, { message }] = await Promise.all([
-    companyOverview(actor.id, company),
+  const [ctx, order, { message }] = await Promise.all([
+    companyContext(actor.id, company),
     getOrder(actor.id, company, id),
     searchParams,
   ]);
   const sales = can(ctx.role, "sales.write");
-  const finance = can(ctx.role, "finance.write");
-  const paid = order.payments
-    .filter((p) => !p.reversal)
-    .reduce((a, p) => a + p.amount_cents, 0n);
+  const finance = can(ctx.role, "cash.write");
+  const paid = order.paid_cents;
+  const accounts = await accountOptions(actor.id, company);
   const balance = order.total_cents - paid;
   const { customers, products } =
     order.status === "DRAFT" && sales
       ? await orderOptions(actor.id, company)
       : { customers: [], products: [] };
+  const paymentMethods =
+    finance && order.status === "CONFIRMED" && balance > 0n
+      ? await listPaymentMethods(actor.id, company, true)
+      : [];
   return (
     <>
       <PageHeading
@@ -128,6 +133,78 @@ export default async function OrderDetail({
           </div>
         </Panel>
       )}
+      <Panel title="Entrega">
+        <div className="panel-body">
+          {sales && order.status !== "CANCELLED" ? (
+            <form action={deliveryAction.bind(null, company, id)}>
+              <input type="hidden" name="version" value={order.version} />
+              <div className="form-grid">
+                <Field label="Estatus de entrega">
+                  <Select
+                    name="delivery_status"
+                    defaultValue={order.delivery_status}
+                  >
+                    <option value="PENDING">Pendiente</option>
+                    <option value="PROCESSING">Procesando</option>
+                    <option value="DELIVERED">Entregado</option>
+                  </Select>
+                </Field>
+                <Field label="Lugar de entrega">
+                  <Select
+                    name="delivery_method"
+                    defaultValue={order.delivery_method ?? ""}
+                  >
+                    <option value="">Por definir</option>
+                    <option value="HOME">A domicilio</option>
+                    <option value="LA_42">La 42</option>
+                    <option value="VERTICE">Vértice</option>
+                  </Select>
+                </Field>
+                <Field label="Dirección para entrega a domicilio">
+                  <Input
+                    name="delivery_address"
+                    defaultValue={order.delivery_address}
+                  />
+                </Field>
+                <Field label="Fecha de entrega">
+                  <Input
+                    name="delivery_date"
+                    type="date"
+                    defaultValue={
+                      order.delivery_date?.toISOString().slice(0, 10) ?? ""
+                    }
+                  />
+                </Field>
+              </div>
+              <div className="form-actions">
+                <Submit>Guardar entrega</Submit>
+              </div>
+            </form>
+          ) : (
+            <div className="form-grid">
+              <p>
+                <strong>Estatus: </strong>
+                <Status value={order.delivery_status} />
+              </p>
+              <p>
+                <strong>Lugar: </strong>
+                {order.delivery_method === "HOME"
+                  ? order.delivery_address
+                  : order.delivery_method === "LA_42"
+                    ? "La 42"
+                    : order.delivery_method === "VERTICE"
+                      ? "Vértice"
+                      : "Por definir"}
+              </p>
+              <p>
+                <strong>Fecha: </strong>
+                {order.delivery_date?.toISOString().slice(0, 10) ??
+                  "Por definir"}
+              </p>
+            </div>
+          )}
+        </div>
+      </Panel>
       {sales && order.status !== "CANCELLED" ? (
         <div className="flex gap-3 mb-7">
           {order.status === "DRAFT" ? (
@@ -186,12 +263,31 @@ export default async function OrderDetail({
                       required
                     />
                   </Field>
+                  <Field label="Cuenta o efectivo de destino">
+                    <Select name="account_id" defaultValue="" required>
+                      <option value="" disabled>
+                        Selecciona dónde ingresó el dinero
+                      </option>
+                      {accounts
+                        .filter((a) => a.active && a.type !== "CREDIT")
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
                   <Field label="Método de pago">
-                    <Input
-                      name="method"
-                      placeholder="Ej. transferencia"
-                      required
-                    />
+                    <Select name="method" defaultValue="" required>
+                      <option value="" disabled>
+                        Selecciona un método
+                      </option>
+                      {paymentMethods.map((method) => (
+                        <option key={method.id} value={method.name}>
+                          {method.name}
+                        </option>
+                      ))}
+                    </Select>
                   </Field>
                   <Field label={`Fecha y hora · ${ctx.timezone}`}>
                     <Input
@@ -206,11 +302,25 @@ export default async function OrderDetail({
                   </Field>
                 </div>
                 <div className="form-actions">
-                  <Submit>Registrar pago</Submit>
+                  {paymentMethods.length > 0 ? (
+                    <Submit>Registrar pago</Submit>
+                  ) : null}
+                  {paymentMethods.length === 0 ? (
+                    <span>
+                      No hay métodos de pago activos. Agrégalos en
+                      Configuración.
+                    </span>
+                  ) : null}
                 </div>
               </form>
             ) : null}
           </div>
+          {ctx.role !== "OWNER" ? (
+            <p className="panel-body text-sm">
+              El historial muestra únicamente tus cobros. El saldo del pedido
+              considera todos los cobros.
+            </p>
+          ) : null}
           {order.payments.length ? (
             <div className="table-scroll">
               <table>
@@ -226,7 +336,9 @@ export default async function OrderDetail({
                   {order.payments.map((p) => (
                     <tr key={p.id}>
                       <td>{localDate(p.paid_at, ctx.timezone)}</td>
-                      <td>{p.method}</td>
+                      <td>
+                        {p.method} · {p.account?.name ?? "Sin cuenta asignada"}
+                      </td>
                       <td>
                         <span className="badge">
                           {p.reversal ? "Revertido" : "Confirmado"}
