@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { usesSimpleFinance } from "@/modules/funds/locations";
 import {
   LayoutDashboard,
   Users,
@@ -25,21 +26,23 @@ export function Nav({ slug }: { slug: string }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Navegación de empresa">
-      {entries.map(([suffix, label, Icon]) => {
-        const href = `/${slug}${suffix}`;
-        const active = suffix ? pathname.startsWith(href) : pathname === href;
-        return (
-          <Link
-            key={suffix}
-            href={href}
-            className={`nav-link ${active ? "active" : ""}`}
-            aria-current={active ? "page" : undefined}
-          >
-            <Icon size={18} />
-            {label}
-          </Link>
-        );
-      })}
+      {entries
+        .filter(([suffix]) => suffix !== "/cuentas" || !usesSimpleFinance(slug))
+        .map(([suffix, label, Icon]) => {
+          const href = `/${slug}${suffix}`;
+          const active = suffix ? pathname.startsWith(href) : pathname === href;
+          return (
+            <Link
+              key={suffix}
+              href={href}
+              className={`nav-link ${active ? "active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={18} />
+              {label}
+            </Link>
+          );
+        })}
     </nav>
   );
 }

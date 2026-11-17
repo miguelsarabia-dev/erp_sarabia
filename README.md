@@ -6,6 +6,22 @@ MVP administrativo en español para Nueces Delitte: autenticación por invitaci�
 
 Se requiere Node 24 LTS (`.nvmrc`). Las versiones están fijadas en `package-lock.json`.
 
+### Demo con datos ficticios
+
+```sh
+nvm use
+npm ci
+npm run demo
+```
+
+Abre [la demo local](http://127.0.0.1:3100/login) e inicia sesión con `dueno@delitte.test` y la contraseña `delitte-demo`. Puedes usar la misma contraseña con `laura@delitte.test` (Ventas), `finanzas@delitte.test` (Finanzas) o `consulta@delitte.test` (Consulta) para revisar los permisos.
+
+**Nueces Delitte · Demo** incluye clientes y productos activos e inactivos, pedidos en distintos estados de entrega y cobro, abonos, un reverso, gastos y miembros. **Tienda Vértice · Demo** muestra cuentas bancarias y de efectivo, métodos de pago y movimientos de tarjeta de crédito. Entra como dueño para abrir ambas empresas y la administración de plataforma.
+
+La demo usa su propia base de datos PostgreSQL temporal y cuentas locales. Puedes crear o editar registros durante la sesión. Al cerrar con `Ctrl+C`, se descartan los cambios y el siguiente inicio carga los ejemplos de nuevo. Si tienes `npm run dev` abierto en este proyecto, ciérralo antes de arrancar la demo.
+
+### Desarrollo con una base configurada
+
 ```sh
 nvm use
 npm ci

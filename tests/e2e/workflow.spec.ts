@@ -1,4 +1,10 @@
 import { test, expect } from "@playwright/test";
+const destinations = [
+  "Banco de Dueño",
+  "Efectivo de Dueño",
+  "Banco de Laura",
+  "Efectivo de Laura",
+];
 test("invitación → empresa → catálogo → pedido → cobros → gasto → dashboard y aislamiento", async ({
   page,
   browser,
@@ -27,11 +33,11 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(
     owner.getByRole("heading", { name: "Resumen general" }),
   ).toBeVisible();
-  await owner.getByRole("link", { name: "Cuentas", exact: true }).click();
-  await owner.getByRole("button", { name: /Cargar mis cuentas/ }).click();
   await expect(
-    owner.getByRole("heading", { name: "BBVA · Débito", exact: true }),
-  ).toBeVisible();
+    owner.getByRole("link", { name: "Cuentas", exact: true }),
+  ).toHaveCount(0);
+  await owner.goto("/nueces-delitte/cuentas");
+  await expect(owner).toHaveURL(/\/nueces-delitte\/pagos$/);
   await owner.getByRole("link", { name: "Clientes", exact: true }).click();
   await owner.getByText("Agregar un cliente", { exact: true }).click();
   await owner.getByLabel("Nombre del cliente").fill("Café Central");
@@ -64,12 +70,23 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     owner.getByText("Confirmado", { exact: true }).first(),
   ).toBeVisible();
   const orderUrl = owner.url();
-  await owner.getByLabel("Importe (MXN)", { exact: true }).fill("60.00");
-  await owner.getByLabel("Método de pago").selectOption("Transferencia");
-  await owner
-    .getByLabel("Cuenta o efectivo de destino")
-    .selectOption({ label: "BBVA · Débito" });
-  await owner.getByRole("button", { name: "Registrar pago" }).click();
+  const destination = owner.getByLabel("Destino del dinero");
+  await expect(destination).toHaveValue("");
+  await expect(destination.locator("option:not([disabled])")).toHaveText(
+    destinations,
+  );
+  await expect(owner.getByLabel("Método de pago")).toHaveCount(0);
+  for (let index = 0; index < destinations.length; index++) {
+    const label = destinations[index];
+    await owner
+      .getByLabel("Importe (MXN)", { exact: true })
+      .fill(`${12 + index * 2}.00`);
+    await destination.selectOption({ label });
+    await owner.getByRole("button", { name: "Registrar pago" }).click();
+    await expect(
+      owner.getByRole("cell", { name: label, exact: true }),
+    ).toBeVisible();
+  }
   await expect(owner.getByText("$100.00", { exact: true })).toBeVisible();
   await owner.getByRole("link", { name: "Gastos", exact: true }).click();
   await owner.getByText("Registrar un gasto", { exact: true }).click();
@@ -79,69 +96,27 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     .selectOption("Transporte y logística");
   await owner.getByLabel("Importe (MXN)").fill("12.34");
   await owner.getByLabel("Responsable").selectOption("Laura");
+  await expect(owner.getByLabel("Origen del dinero")).toHaveValue("");
   await owner
-    .getByLabel("Cuenta o efectivo de origen")
-    .selectOption({ label: "BBVA · Crédito" });
+    .getByLabel("Origen del dinero")
+    .selectOption({ label: "Efectivo de Laura" });
   await owner.getByRole("button", { name: "Registrar gasto" }).click();
   await expect(
-    owner.getByText(/Tarjeta de crédito · BBVA · Crédito/),
+    owner.getByText(/Responsable: Laura · Origen: Efectivo de Laura/),
   ).toBeVisible();
-  await owner.getByRole("link", { name: "Cuentas", exact: true }).click();
-  await expect(
-    owner
-      .locator("details")
-      .filter({
-        has: owner.getByRole("heading", {
-          name: "BBVA · Crédito",
-          exact: true,
-        }),
-      })
-      .getByText("$12.34", { exact: true }),
-  ).toBeVisible();
-  await owner
-    .getByLabel("Cuenta o efectivo de origen", { exact: true })
-    .selectOption({ label: "BBVA · Débito" });
-  await owner
-    .getByLabel("Tarjeta a pagar")
-    .selectOption({ label: "BBVA · Crédito" });
-  await owner.getByLabel("Importe del pago (MXN)").fill("10.00");
-  await owner
-    .getByRole("button", { name: "Registrar pago de tarjeta", exact: true })
+  const deliveryCost = owner.locator("details", {
+    has: owner.getByRole("heading", { name: "Entrega local" }),
+  });
+  await deliveryCost.locator("summary").click();
+  await deliveryCost
+    .getByLabel("Origen del dinero")
+    .selectOption({ label: "Banco de Laura" });
+  await deliveryCost
+    .getByRole("button", { name: "Guardar corrección" })
     .click();
   await expect(
-    owner
-      .locator("details")
-      .filter({
-        has: owner.getByRole("heading", {
-          name: "BBVA · Crédito",
-          exact: true,
-        }),
-      })
-      .getByText("$2.34", { exact: true }),
+    owner.getByText(/Responsable: Laura · Origen: Banco de Laura/),
   ).toBeVisible();
-  await expect(
-    owner
-      .locator("details")
-      .filter({
-        has: owner.getByRole("heading", { name: "BBVA · Débito", exact: true }),
-      })
-      .getByText("$50.00", { exact: true }),
-  ).toBeVisible();
-  await owner.screenshot({
-    path: "test-results/accounts-desktop.png",
-    fullPage: true,
-  });
-  await owner.setViewportSize({ width: 390, height: 844 });
-  expect(
-    await owner.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
-  await owner.screenshot({
-    path: "test-results/accounts-mobile.png",
-    fullPage: true,
-  });
-  await owner.setViewportSize({ width: 1280, height: 900 });
   await owner.getByRole("link", { name: "Resumen", exact: true }).click();
   await expect(
     owner
@@ -180,6 +155,9 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   });
   await owner.setViewportSize({ width: 1280, height: 900 });
   await owner.getByRole("link", { name: "Configuración", exact: true }).click();
+  await expect(
+    owner.getByRole("heading", { name: "Métodos de pago" }),
+  ).toHaveCount(0);
   await owner.getByLabel("Correo electrónico").fill("sales@example.test");
   await owner.getByRole("button", { name: "Enviar invitación" }).click();
   await expect(
@@ -196,14 +174,21 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(
     sales.getByRole("heading", { name: "Resumen general" }),
   ).toBeVisible();
+  await owner.reload();
+  const lauraUser = owner.getByLabel("Usuario de Laura");
+  await lauraUser.selectOption({ label: "sales@example.test" });
+  await owner.getByRole("button", { name: "Guardar usuario de Laura" }).click();
+  await expect(lauraUser.locator("option:checked")).toHaveText(
+    "sales@example.test",
+  );
   await sales.goto(orderUrl);
   await expect(
     sales.getByRole("button", { name: "Registrar pago", exact: true }),
   ).toBeVisible();
   await expect(sales.getByText("$100.00", { exact: true })).toBeVisible();
-  await expect(sales.getByText("BBVA · Débito", { exact: true })).toHaveCount(
-    1,
-  );
+  await expect(
+    sales.getByRole("cell", { name: "Banco de Dueño", exact: true }),
+  ).toHaveCount(0);
   await sales.getByRole("link", { name: "Pagos", exact: true }).click();
   await expect(
     sales.getByText("Los pagos de tus pedidos aparecerán aquí."),
@@ -218,19 +203,56 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await sales.getByLabel("Responsable", { exact: true }).selectOption("Laura");
   await sales.getByLabel("Importe (MXN)", { exact: true }).fill("5.00");
   await sales
-    .getByLabel("Cuenta o efectivo de origen", { exact: true })
-    .selectOption({ label: "Plata · Crédito" });
+    .getByLabel("Origen del dinero", { exact: true })
+    .selectOption({ label: "Banco de Dueño" });
   await sales
     .getByRole("button", { name: "Registrar gasto", exact: true })
     .click();
   await expect(
     sales.getByRole("heading", { name: "Gasto Laura", exact: true }),
   ).toBeVisible();
-  await sales.getByRole("link", { name: "Cuentas", exact: true }).click();
   await expect(
-    sales.getByRole("button", { name: /Cargar mis cuentas/ }),
+    sales.getByText(/Responsable: Laura · Origen: Banco de Dueño/),
+  ).toBeVisible();
+  await sales
+    .getByLabel("Filtrar por origen")
+    .selectOption({ label: "Banco de Laura" });
+  await sales.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(sales.getByRole("heading", { name: "Gasto Laura" })).toHaveCount(
+    0,
+  );
+  await expect(
+    sales.getByRole("heading", { name: "Entrega local" }),
   ).toHaveCount(0);
-  await expect(sales.getByText("$50.00", { exact: true })).toHaveCount(0);
+  await owner.getByRole("link", { name: "Gastos", exact: true }).click();
+  await owner
+    .getByLabel("Usuario", { exact: true })
+    .selectOption({ label: "sales@example.test" });
+  await owner
+    .getByLabel("Filtrar por origen")
+    .selectOption({ label: "Banco de Dueño" });
+  await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(
+    owner.getByRole("heading", { name: "Gasto Laura" }),
+  ).toBeVisible();
+  await expect(
+    owner.getByRole("heading", { name: "Entrega local" }),
+  ).toHaveCount(0);
+  const firstExpensePage = new URL(owner.url());
+  const nextExpensePage = new URL(firstExpensePage);
+  nextExpensePage.searchParams.set("page", "2");
+  await owner.goto(nextExpensePage.toString());
+  await expect(owner.getByRole("heading", { name: "Gasto Laura" })).toHaveCount(
+    0,
+  );
+  await owner.getByRole("link", { name: /Anterior/ }).click();
+  await expect(
+    owner.getByRole("heading", { name: "Gasto Laura" }),
+  ).toBeVisible();
+  expect(new URL(owner.url()).searchParams.get("user")).toBe(
+    firstExpensePage.searchParams.get("user"),
+  );
+  expect(new URL(owner.url()).searchParams.get("fund")).toBe("OWNER_BANK");
   await salesContext.close();
   await page.getByLabel("Nombre", { exact: true }).fill("Otra empresa");
   await page.getByLabel("Identificador de URL").fill("otra-empresa");
@@ -245,6 +267,11 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await owner.goto(otherMessages.at(-1).url);
   await owner.getByLabel("Contraseña de tu cuenta").fill("owner-password-123");
   await owner.getByRole("button", { name: "Unirme a la empresa" }).click();
+  await owner.getByRole("link", { name: "Cuentas", exact: true }).click();
+  await owner.getByRole("button", { name: /Cargar mis cuentas/ }).click();
+  await expect(
+    owner.getByRole("heading", { name: "BBVA · Débito", exact: true }),
+  ).toBeVisible();
   await owner.getByRole("link", { name: "Pedidos", exact: true }).click();
   await expect(owner.getByText("Tu primer pedido empieza")).toBeVisible();
   await owner.goto(orderUrl.replace("nueces-delitte", "otra-empresa"));
@@ -253,11 +280,33 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   ).toBeVisible();
   await owner.goto(orderUrl);
   await owner.getByRole("link", { name: "Pagos", exact: true }).click();
-  await owner.getByText("$60.00 · Transferencia").click();
-  await owner.getByLabel("Motivo de la corrección").fill("Error de captura");
-  await owner.getByRole("button", { name: "Revertir pago" }).click();
-  await expect(owner.getByText("Revertido", { exact: true })).toBeVisible();
+  await owner
+    .getByLabel("Filtrar por destino")
+    .selectOption({ label: "Banco de Dueño" });
+  await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(
+    owner.getByText("Destino: Banco de Dueño", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    owner.getByText("Destino: Efectivo de Laura", { exact: false }),
+  ).toHaveCount(0);
+  await owner.getByLabel("Filtrar por destino").selectOption("");
+  await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
+  for (const [index, label] of destinations.entries()) {
+    const payment = owner.locator("details", { hasText: `Destino: ${label}` });
+    await payment.locator("summary").click();
+    await payment
+      .getByLabel("Motivo de la corrección")
+      .fill("Error de captura");
+    await payment.getByRole("button", { name: "Revertir pago" }).click();
+    await expect(owner.getByText("Revertido", { exact: true })).toHaveCount(
+      index + 1,
+    );
+  }
   await owner.goto(orderUrl);
+  await expect(
+    owner.getByText("$160.00", { exact: true }).last(),
+  ).toBeVisible();
   await owner.getByText("Cancelar pedido", { exact: true }).click();
   await owner.getByRole("button", { name: "Sí, cancelar pedido" }).click();
   await expect(owner.getByText("Cancelado", { exact: true })).toBeVisible();

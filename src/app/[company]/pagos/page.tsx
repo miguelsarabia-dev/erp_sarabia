@@ -1,4 +1,9 @@
-import { UserFilter, selectedUser, userName } from "@/shared/ui/user-filter";
+import {
+  UserFilter,
+  UserSelect,
+  selectedUser,
+  userName,
+} from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import Link from "next/link";
 import { requireActor } from "@/modules/identity/service";
@@ -11,22 +16,36 @@ import { localDate } from "@/shared/dates";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
 import { Input, Field, Notice } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
+import { Button } from "@/shared/ui/button";
+import { FundFilterSelect } from "@/modules/funds/fields";
+import {
+  fundLabel,
+  selectedFund,
+  usesSimpleFinance,
+} from "@/modules/funds/locations";
 export default async function Payments({
   params,
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ message?: string; page?: string; user?: string }>;
+  searchParams: Promise<{
+    message?: string;
+    page?: string;
+    user?: string;
+    fund?: string;
+  }>;
 }) {
   const { company } = await params;
   const actor = await requireActor();
   const query = await searchParams;
   const page = pageNumber(query.page);
+  const simple = usesSimpleFinance(company);
+  const fund = simple ? selectedFund(query.fund) : "";
   const users = await companyUsers(actor.id, company);
   const user = selectedUser(query.user, users);
   const [{ ctx }, payments, { message }] = await Promise.all([
     companyOverview(actor.id, company),
-    listPayments(actor.id, company, page, user),
+    listPayments(actor.id, company, page, user, fund),
     searchParams,
   ]);
   return (
@@ -37,7 +56,15 @@ export default async function Payments({
         description="Registra pagos desde cada pedido. Los reversos conservan el historial."
       />
       <Notice message={message} />
-      {ctx.role === "OWNER" ? (
+      {simple ? (
+        <form className="toolbar">
+          {ctx.role === "OWNER" ? (
+            <UserSelect users={users} value={user} />
+          ) : null}
+          <FundFilterSelect label="Filtrar por destino" value={fund} />
+          <Button variant="outline">Filtrar</Button>
+        </form>
+      ) : ctx.role === "OWNER" ? (
         <UserFilter users={users} value={user} />
       ) : (
         <p className="subtitle mb-4">Tus cobros registrados</p>
@@ -51,14 +78,17 @@ export default async function Payments({
               <div>
                 <h3>
                   {money(p.amount_cents)}{" "}
-                  <span className="text-[#8d9785] font-normal">
-                    · {p.method}
-                  </span>
+                  {p.method ? (
+                    <span className="text-[#8d9785] font-normal">
+                      · {p.method}
+                    </span>
+                  ) : null}
                 </h3>
                 <p className="record-note">
                   Pedido #{String(p.order.number).padStart(4, "0")} ·{" "}
                   {localDate(p.paid_at, ctx.timezone)} · Registrado por:{" "}
                   {userName(users, p.created_by)}
+                  {simple ? ` · Destino: ${fundLabel(p.destination)}` : ""}
                 </p>
               </div>
               <span
@@ -69,8 +99,10 @@ export default async function Payments({
             </summary>
             <div className="editor-body">
               <p className="mb-4 text-sm">
-                Cuenta: {p.account?.name ?? "Sin cuenta asignada"} · Referencia:{" "}
-                {p.reference || "Sin referencia"} ·{" "}
+                {simple
+                  ? ""
+                  : `Cuenta: ${p.account?.name ?? "Sin cuenta asignada"} · `}
+                Referencia: {p.reference || "Sin referencia"} ·{" "}
                 <Link
                   className="link"
                   href={`/${company}/pedidos/${p.order_id}`}
@@ -91,7 +123,7 @@ export default async function Payments({
                   <input type="hidden" name="payment_id" value={p.id} />
                   <Field
                     label="Motivo de la corrección"
-                    hint="El reverso anula un error de registro y resta el cobro del saldo. No registra una devolución bancaria."
+                    hint="El reverso anula un error de registro y resta el cobro del saldo."
                   >
                     <Input name="reason" maxLength={200} required />
                   </Field>
@@ -107,7 +139,12 @@ export default async function Payments({
           <Empty>Los pagos de tus pedidos aparecerán aquí.</Empty>
         ) : null}
       </Panel>
-      <Pagination page={page} hasMore={payments.length === 200} user={user} />
+      <Pagination
+        page={page}
+        hasMore={payments.length === 200}
+        user={user}
+        fund={fund}
+      />
     </>
   );
 }

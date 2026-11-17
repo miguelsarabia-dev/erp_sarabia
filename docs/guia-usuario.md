@@ -22,7 +22,7 @@ Para volver a entrar después, abre `https://tu-sistema/login`, escribe el mismo
 
 ## 2. Conoce tu espacio de trabajo
 
-El menú de la empresa contiene **Resumen**, **Clientes**, **Productos**, **Pedidos**, **Pagos**, **Cuentas**, **Gastos** y **Configuración**. En la parte superior se muestra tu correo y tu rol. Cada empresa tiene sus propios datos y permisos.
+El menú de Nueces Delitte contiene **Resumen**, **Clientes**, **Productos**, **Pedidos**, **Pagos**, **Gastos** y **Configuración**. En la parte superior se muestra tu correo y tu rol. Cada empresa tiene sus propios datos y permisos.
 
 Todos los importes se manejan en **pesos mexicanos (MXN)**. Las fechas y horas se muestran según la zona horaria configurada para la empresa.
 
@@ -105,20 +105,22 @@ Los pagos se capturan **manualmente** desde un pedido confirmado.
 
 1. Abre **Pedidos** y entra al pedido correspondiente.
 2. En **Cobros del pedido**, revisa **Cobrado** y **Pendiente**.
-3. Captura **Importe (MXN)**, **Método de pago**, **Cuenta o efectivo de destino**, **Fecha y hora** y, si la tienes, **Referencia**.
+3. Captura **Importe (MXN)**, **Destino del dinero**, **Fecha y hora** y, si la tienes, **Referencia**. Para el destino, elige **Banco de Dueño**, **Efectivo de Dueño**, **Banco de Laura** o **Efectivo de Laura**.
 4. Pulsa **Registrar pago**. El importe debe ser positivo y no puede superar el saldo pendiente.
 
-Abre **Pagos** para revisar el historial. Cada registro muestra su importe, método, pedido y estado. Desde allí puedes abrir el pedido.
+Abre **Pagos** para revisar el historial y filtrar por destino. Cada registro muestra el importe, el destino, quién capturó el cobro, el pedido y el estado. Los cobros anteriores conservan su método de pago.
 
 Si capturaste un pago incorrecto, abre el registro en **Pagos**, escribe el **Motivo de la corrección** y pulsa **Revertir pago**. El sistema conserva el pago y el motivo en el historial, y vuelve a mostrar ese importe como saldo pendiente. **Revertir un registro no realiza una devolución bancaria**; cualquier devolución real debe gestionarse fuera del sistema.
 
 ## 7. Registrar gastos
 
 1. Abre **Gastos** y despliega **Nuevo gasto → Registrar un gasto**.
-2. Escribe **Concepto**, **Importe (MXN)** y **Fecha y hora**; selecciona la **Categoría**, el **Responsable** y la **Cuenta o efectivo de origen**. El tipo de pago se determina por la cuenta seleccionada.
+2. Escribe **Concepto**, **Importe (MXN)** y **Fecha y hora**. Selecciona la **Categoría**, la persona que hizo el gasto en **Responsable** y de dónde salió el dinero en **Origen del dinero**. Puedes elegir, por ejemplo, **Laura** como responsable y **Banco de Dueño** como origen.
 3. Deja marcada **Incluir en gastos activos** si debe aparecer en los totales y pulsa **Registrar gasto**.
 
 Para corregir un gasto, ábrelo en el historial, cambia los campos y pulsa **Guardar corrección**. Si desmarcas **Incluir en gastos activos**, el gasto permanece en el historial, pero deja de contar en los totales de gastos.
+
+En Gastos y Pagos, el dueño puede combinar el filtro de origen o destino con **Usuario**, que identifica a quien capturó el movimiento. Laura puede filtrar sus propios movimientos aunque haya usado dinero del dueño. Los movimientos anteriores cuyo titular o medio no se puede confirmar aparecen como **Sin clasificar**.
 
 ## 8. Leer el Resumen general
 
@@ -137,12 +139,14 @@ Debajo de los indicadores aparecen pedidos del periodo y gastos recientes, con e
 
 En **Configuración → Empresa**, el dueño puede cambiar el **Nombre de la empresa** y la **Zona horaria IANA**, y luego pulsar **Guardar configuración**. La moneda es MXN. Los demás roles pueden consultar estos datos.
 
+En **Configuración → Usuario de Laura**, el dueño puede elegir el usuario de Laura y pulsar **Guardar usuario de Laura**. Esto permite clasificar movimientos anteriores vinculados a sus cuentas de débito o efectivo personal.
+
 ## 10. Alcance actual
 
 El sistema permite gestionar empresas, accesos, clientes, productos, pedidos, pagos manuales, reversos, gastos y un resumen de actividad. Actualmente **no** lleva inventario, facturas CFDI, impuestos, reembolsos bancarios, saldos a favor, costos ni márgenes. El resumen es una vista operativa, no un cierre contable.
 
 
-## Cuentas bancarias, efectivo y tarjetas de crédito
+## Cuentas bancarias, efectivo y tarjetas de crédito en otras empresas
 
 En **Cuentas**, el dueño puede cargar las cuentas iniciales con **Cargar mis cuentas iniciales**. El botón crea cuatro cuentas de débito (BBVA, Nu, Scotiabank, Banco Azteca) y tres TDC (BBVA, Scotiabank, Plata). Puede usarse otra vez sin duplicarlas. También se pueden agregar cuentas, renombrarlas o desactivarlas para nuevos movimientos.
 
@@ -150,6 +154,6 @@ Hay efectivo de empresa y efectivo personal para cada usuario. Al registrar un c
 
 Una compra pagada con TDC se registra como gasto y aumenta lo pendiente de esa tarjeta. Cuando pagues la tarjeta, abre **Cuentas → Registrar pago de tarjeta de crédito**, elige el origen, la tarjeta, el importe y la fecha. Ese pago disminuye ambos saldos y no vuelve a sumarse a Gastos. Puedes anular un pago equivocado indicando el motivo. Un pago mayor a lo pendiente muestra saldo a favor.
 
-Laura y los demás usuarios ven sus propios cobros y gastos y pueden seleccionar las cuentas del dueño disponibles en la empresa. Sólo el dueño ve todos los movimientos, administra cuentas y consulta los saldos. Los pedidos siguen visibles para los miembros de la empresa; el total cobrado y pendiente considera todos los cobros, aunque su historial muestre sólo los del usuario que consulta.
+Los colaboradores ven sus propios cobros y gastos y pueden seleccionar las cuentas del dueño disponibles en la empresa. El dueño ve todos los movimientos, administra cuentas y consulta los saldos. El total cobrado y pendiente del pedido considera todos los cobros vigentes.
 
 La vista corporativa y la selección de qué cuentas habilitar en cada empresa quedan para una etapa posterior.

@@ -16,6 +16,7 @@ import {
 } from "@/shared/validation";
 import { localInstant } from "@/shared/dates";
 import { accountBalance } from "./balances";
+import { requireAccountFinance } from "@/modules/funds/service";
 
 export const accountTypeNames = {
   CASH: "Efectivo",
@@ -66,6 +67,7 @@ export function saveAccount(actor: string, slug: string, input: unknown) {
     })
     .parse(input);
   return companyTransaction(actor, slug, "company.write", async (tx, ctx) => {
+    requireAccountFinance(ctx.slug);
     if (data.id) {
       const before = must(
         await tx.financialAccount.findFirst({ where: { id: data.id } }),
@@ -110,6 +112,7 @@ export function saveAccount(actor: string, slug: string, input: unknown) {
 }
 export function initializeOwnerAccounts(actor: string, slug: string) {
   return companyTransaction(actor, slug, "company.write", async (tx, ctx) => {
+    requireAccountFinance(ctx.slug);
     for (const [type, banks] of [
       ["DEBIT", ["BBVA", "Nu", "Scotiabank", "Banco Azteca"]],
       ["CREDIT", ["BBVA", "Scotiabank", "Plata"]],
@@ -210,6 +213,7 @@ export function payCreditCard(actor: string, slug: string, input: unknown) {
     })
     .parse(input);
   return companyTransaction(actor, slug, "company.write", async (tx, ctx) => {
+    requireAccountFinance(ctx.slug);
     // Serialize submissions against the same company, including retries.
     await tx.$queryRaw`SELECT id FROM company WHERE id=${ctx.companyId}::uuid FOR UPDATE`;
     const paidAt = localInstant(data.paid_at, ctx.timezone);
@@ -275,6 +279,7 @@ export function cancelCardPayment(
   id.parse(paymentId);
   const note = text.parse(reason);
   return companyTransaction(actor, slug, "company.write", async (tx, ctx) => {
+    requireAccountFinance(ctx.slug);
     const record = await tx.creditCardPayment.update({
       where: { id: paymentId, company_id: ctx.companyId, active: true },
       data: { active: false, cancellation_reason: note },

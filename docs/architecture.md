@@ -61,7 +61,11 @@ Los sprints aprobados se reflejan en los módulos: base segura → CRM/catálogo
 Reembolsos reales, impuestos, saldo a favor, inventario, CFDI, costos y margen requieren nuevas reglas de negocio antes de incorporarse. No están inferidos por el modelo actual. Las listas tienen páginas de 200 registros. El selector de pedidos consulta el catálogo completo; para catálogos grandes convendrá sustituirlo por búsqueda remota.
 
 
-## Cuentas bancarias y efectivo
+## Origen y destino en Nueces Delitte
+
+Los nuevos cobros y gastos de `nueces-delitte` guardan `fund_location`, con cuatro combinaciones de titular y medio. La clasificación de registros anteriores se obtiene de la cuenta vinculada y, para el historial de Laura, de la membresía que configura el dueño. Se conserva el método histórico. La consulta respeta la visibilidad por empresa y capturista antes de filtrar y paginar.
+
+## Cuentas bancarias y efectivo en otras empresas
 
 `financial_account` conserva las cuentas de débito y TDC del dueño sin asociarlas a una empresa. Se pueden seleccionar dentro de empresas donde su titular tenga membresía OWNER activa. Esta disponibilidad automática es la regla inicial; la configuración individual por empresa y la vista corporativa quedan pendientes. Las cajas de efectivo sí tienen `company_id`, con `holder_id` opcional para distinguir efectivo de empresa y personal. La migración crea cajas para empresas y membresías existentes; un trigger privado las crea para nuevas membresías.
 

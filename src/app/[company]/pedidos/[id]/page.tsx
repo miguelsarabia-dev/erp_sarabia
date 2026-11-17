@@ -12,6 +12,8 @@ import { localInput, localDate } from "@/shared/dates";
 import { PageHeading, Panel, Status } from "@/shared/ui/page";
 import { Field, Input, Notice, Select } from "@/shared/ui/forms";
 import { Submit } from "@/shared/ui/submit";
+import { FundSelect } from "@/modules/funds/fields";
+import { fundLabel, usesSimpleFinance } from "@/modules/funds/locations";
 export default async function OrderDetail({
   params,
   searchParams,
@@ -28,17 +30,22 @@ export default async function OrderDetail({
   ]);
   const sales = can(ctx.role, "sales.write");
   const finance = can(ctx.role, "cash.write");
+  const simple = usesSimpleFinance(company);
   const paid = order.paid_cents;
-  const accounts = await accountOptions(actor.id, company);
   const balance = order.total_cents - paid;
+  const canRecordPayment =
+    finance && order.status === "CONFIRMED" && balance > 0n;
+  const [accounts, paymentMethods] =
+    !simple && canRecordPayment
+      ? await Promise.all([
+          accountOptions(actor.id, company),
+          listPaymentMethods(actor.id, company, true),
+        ])
+      : [[], []];
   const { customers, products } =
     order.status === "DRAFT" && sales
       ? await orderOptions(actor.id, company)
       : { customers: [], products: [] };
-  const paymentMethods =
-    finance && order.status === "CONFIRMED" && balance > 0n
-      ? await listPaymentMethods(actor.id, company, true)
-      : [];
   return (
     <>
       <PageHeading
@@ -244,7 +251,7 @@ export default async function OrderDetail({
                 <h2>{money(balance)}</h2>
               </div>
             </div>
-            {finance && balance > 0n ? (
+            {canRecordPayment ? (
               <form action={paymentAction.bind(null, company)}>
                 <input type="hidden" name="order_id" value={order.id} />
                 <input
@@ -263,32 +270,41 @@ export default async function OrderDetail({
                       required
                     />
                   </Field>
-                  <Field label="Cuenta o efectivo de destino">
-                    <Select name="account_id" defaultValue="" required>
-                      <option value="" disabled>
-                        Selecciona dónde ingresó el dinero
-                      </option>
-                      {accounts
-                        .filter((a) => a.active && a.type !== "CREDIT")
-                        .map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
+                  {simple ? (
+                    <FundSelect
+                      label="Destino del dinero"
+                      placeholder="Selecciona dónde ingresó el dinero"
+                    />
+                  ) : (
+                    <>
+                      <Field label="Cuenta o efectivo de destino">
+                        <Select name="account_id" defaultValue="" required>
+                          <option value="" disabled>
+                            Selecciona dónde ingresó el dinero
                           </option>
-                        ))}
-                    </Select>
-                  </Field>
-                  <Field label="Método de pago">
-                    <Select name="method" defaultValue="" required>
-                      <option value="" disabled>
-                        Selecciona un método
-                      </option>
-                      {paymentMethods.map((method) => (
-                        <option key={method.id} value={method.name}>
-                          {method.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
+                          {accounts
+                            .filter((a) => a.active && a.type !== "CREDIT")
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                        </Select>
+                      </Field>
+                      <Field label="Método de pago">
+                        <Select name="method" defaultValue="" required>
+                          <option value="" disabled>
+                            Selecciona un método
+                          </option>
+                          {paymentMethods.map((method) => (
+                            <option key={method.id} value={method.name}>
+                              {method.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </>
+                  )}
                   <Field label={`Fecha y hora · ${ctx.timezone}`}>
                     <Input
                       name="paid_at"
@@ -302,15 +318,14 @@ export default async function OrderDetail({
                   </Field>
                 </div>
                 <div className="form-actions">
-                  {paymentMethods.length > 0 ? (
+                  {simple || paymentMethods.length > 0 ? (
                     <Submit>Registrar pago</Submit>
-                  ) : null}
-                  {paymentMethods.length === 0 ? (
+                  ) : (
                     <span>
                       No hay métodos de pago activos. Agrégalos en
                       Configuración.
                     </span>
-                  ) : null}
+                  )}
                 </div>
               </form>
             ) : null}
@@ -327,7 +342,7 @@ export default async function OrderDetail({
                 <thead>
                   <tr>
                     <th>Fecha</th>
-                    <th>Método</th>
+                    <th>{simple ? "Destino del dinero" : "Método"}</th>
                     <th>Estado</th>
                     <th className="numeric">Importe</th>
                   </tr>
@@ -337,7 +352,9 @@ export default async function OrderDetail({
                     <tr key={p.id}>
                       <td>{localDate(p.paid_at, ctx.timezone)}</td>
                       <td>
-                        {p.method} · {p.account?.name ?? "Sin cuenta asignada"}
+                        {simple
+                          ? `${fundLabel(p.destination)}${p.method ? ` · ${p.method}` : ""}`
+                          : `${p.method} · ${p.account?.name ?? "Sin cuenta asignada"}`}
                       </td>
                       <td>
                         <span className="badge">

@@ -65,6 +65,8 @@ Si falla una versión de aplicación, volver al despliegue anterior compatible. 
 Supervisar errores de acciones, fallos de Auth/SMTP, tiempos de consulta, conexiones de Supavisor y fallos de migración. Los mensajes al usuario no exponen SQL ni secretos. La auditoría identifica actor, empresa, entidad y acción. Antes de aumentar concurrencia, medir esperas del pool e índices de las políticas; no deshabilitar RLS para resolver rendimiento.
 
 
-### Activar cuentas bancarias
+### Activar el registro simplificado de Nueces Delitte
 
-Antes de ejecutar esta versión, aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL`. La migración `202611060001_financial_accounts` agrega cuentas, cajas de efectivo, referencias en cobros/gastos y pagos de tarjetas, además de las políticas de privacidad. No asigna cuentas ni saldos a registros históricos. Después, el dueño puede cargar las siete cuentas iniciales desde **Cuentas**. Regenera Prisma y reinicia el servidor para cargar el nuevo cliente.
+Aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL` y despliega la aplicación con el cliente Prisma regenerado. Coordina ambos pasos porque la migración `202611140001_simple_finance` exige la nueva clasificación en las altas de Nueces Delitte. Después, el dueño puede vincular a Laura desde **Configuración** para clasificar sus movimientos históricos.
+
+En las otras empresas, el dueño puede cargar las siete cuentas iniciales desde **Cuentas**.

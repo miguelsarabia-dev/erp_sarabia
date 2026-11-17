@@ -10,7 +10,8 @@ type LocalUser = {
   passwordHash: string;
 };
 type Store = { secret: string; users: LocalUser[] };
-const cookieName = "erp_test_session";
+const demoAuthFile = process.env.ERP_DEMO_AUTH_FILE;
+const cookieName = demoAuthFile ? "erp_demo_session" : "erp_test_session";
 export function localAuthEnabled() {
   return (
     process.env.AUTH_MODE === "local" ||
@@ -20,7 +21,7 @@ export function localAuthEnabled() {
 async function store(): Promise<Store | null> {
   try {
     const data = JSON.parse(
-      await readFile(".local-auth.json", "utf8"),
+      await readFile(demoAuthFile ?? ".local-auth.json", "utf8"),
     ) as Store;
     return data.secret && Array.isArray(data.users) ? data : null;
   } catch {

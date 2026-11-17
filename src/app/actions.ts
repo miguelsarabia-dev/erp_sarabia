@@ -23,6 +23,7 @@ import {
   savePaymentMethod,
 } from "@/modules/payments/service";
 import { saveExpense } from "@/modules/expenses/service";
+import { saveLauraMembership } from "@/modules/funds/service";
 import {
   createCompany,
   updateSettings,
@@ -152,6 +153,11 @@ export async function expenseAction(slug: string, form: FormData) {
 export async function settingsAction(slug: string, form: FormData) {
   return perform(`/${slug}/configuracion`, (actor) =>
     updateSettings(actor, slug, fields(form)),
+  );
+}
+export async function lauraMembershipAction(slug: string, form: FormData) {
+  return perform(`/${slug}/configuracion`, (actor) =>
+    saveLauraMembership(actor, slug, str(form, "laura_membership_id")),
   );
 }
 export async function inviteAction(slug: string, form: FormData) {

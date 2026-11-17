@@ -18,6 +18,11 @@ const ids = {
   payment: "60000000-0000-4000-8000-000000000001",
 };
 let cashAccountId: string;
+const simpleCompany = "10000000-0000-4000-8000-000000000003";
+const simpleOwner = "20000000-0000-4000-8000-000000000006";
+const laura = "20000000-0000-4000-8000-000000000007";
+const lauraMember = "21000000-0000-4000-8000-000000000007";
+const simpleOrder = "50000000-0000-4000-8000-000000000003";
 const testCreditId = "80000000-0000-4000-8000-000000000001";
 let memory: PGlite | undefined;
 let native: pg.Client | undefined;
@@ -67,10 +72,52 @@ beforeAll(async () => {
   for (const path of migrations
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
-    .sort())
+    .sort()) {
+    if (path === "202611140001_simple_finance") {
+      await exec(`
+        INSERT INTO profile(id,email) VALUES('${simpleOwner}','dueno@test.local'),('${laura}','laura@test.local');
+        INSERT INTO company(id,name,slug) VALUES('${simpleCompany}','Nueces Delitte','nueces-delitte');
+        INSERT INTO membership(id,company_id,user_id,role) VALUES
+          (gen_random_uuid(),'${simpleCompany}','${simpleOwner}','OWNER'),
+          ('${lauraMember}','${simpleCompany}','${laura}','SALES');
+        INSERT INTO financial_account(code,name,type,holder_id) VALUES
+          ('historical-bank','Débito histórico','DEBIT','${simpleOwner}'),
+          ('historical-credit','Crédito histórico','CREDIT','${simpleOwner}');
+        INSERT INTO customer(id,company_id,name) VALUES('30000000-0000-4000-8000-000000000003','${simpleCompany}','Cliente histórico');
+        INSERT INTO product(id,company_id,name,sku,price_cents) VALUES('40000000-0000-4000-8000-000000000003','${simpleCompany}','Nuez','N-1',10000);
+        INSERT INTO sales_order(id,company_id,customer_id,number,created_by,subtotal_cents,total_cents)
+          VALUES('${simpleOrder}','${simpleCompany}','30000000-0000-4000-8000-000000000003',1,'${simpleOwner}',10000,10000);
+        INSERT INTO order_item(id,company_id,order_id,product_id,product_name,unit,quantity_milli,price_cents,total_cents)
+          VALUES(gen_random_uuid(),'${simpleCompany}','${simpleOrder}','40000000-0000-4000-8000-000000000003','Nuez','pieza',1000,10000,10000);
+        UPDATE sales_order SET status='CONFIRMED',confirmed_at=now() WHERE id='${simpleOrder}';
+      `);
+      await scoped(laura, simpleCompany, () =>
+        exec(`
+        INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id,payment_type)
+          SELECT gen_random_uuid(),'${simpleCompany}',v.concept,'Otros',100,now(),'Laura','${laura}',a.id,v.method
+          FROM (VALUES ('Efectivo de Laura anterior','cash-user:${simpleCompany}:${laura}','Efectivo'),
+                       ('Efectivo de empresa anterior','cash-company:${simpleCompany}','Efectivo')) v(concept,code,method)
+          JOIN financial_account a ON a.code=v.code;
+      `),
+      );
+      await scoped(simpleOwner, simpleCompany, () =>
+        exec(`
+        INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id,payment_type)
+          SELECT gen_random_uuid(),'${simpleCompany}',v.concept,'Otros',100,now(),'Dueño','${simpleOwner}',a.id,v.method
+          FROM (VALUES ('Crédito anterior','historical-credit','Tarjeta de crédito'),
+                       ('Efectivo del dueño anterior','cash-user:${simpleCompany}:${simpleOwner}','Efectivo'),
+                       ('Efectivo de Laura capturado por el dueño','cash-user:${simpleCompany}:${laura}','Efectivo')) v(concept,code,method)
+          JOIN financial_account a ON a.code=v.code;
+        INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key,account_id)
+          SELECT gen_random_uuid(),'${simpleCompany}','${simpleOrder}',100,'Transferencia',now(),'${simpleOwner}','legacy',id
+          FROM financial_account WHERE code='historical-bank';
+      `),
+      );
+    }
     await exec(
       await readFile(`prisma/migrations/${path}/migration.sql`, "utf8"),
     );
+  }
   await query(
     "INSERT INTO company(id,name,slug) VALUES($1,'Delitte','delitte'),($2,'Otra','otra')",
     [ids.a, ids.b],
@@ -805,6 +852,281 @@ describe("privacidad de movimientos y cuentas", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("migración de origen y destino en Nueces Delitte", () => {
+  it("exige clasificación en altas y mantiene el flujo anterior en otras empresas", async () => {
+    await expect(
+      scoped(laura, simpleCompany, () =>
+        query(
+          `
+      INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by)
+      VALUES(gen_random_uuid(),$1,'Inválido','Otros',100,now(),'Laura',$2)
+    `,
+          [simpleCompany, laura],
+        ),
+      ),
+    ).rejects.toThrow("Fund location required");
+    await expect(
+      scoped(laura, simpleCompany, () =>
+        query(
+          `
+      INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key)
+      VALUES(gen_random_uuid(),$1,$2,100,'',now(),$3,'invalido')
+    `,
+          [simpleCompany, simpleOrder, laura],
+        ),
+      ),
+    ).rejects.toThrow("Fund location required");
+    await expect(
+      scoped(ids.owner, ids.a, () =>
+        query(
+          `
+      INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,fund_location,account_id)
+      VALUES(gen_random_uuid(),$1,'Inválido','Otros',100,now(),'Dueño',$2,'OWNER_BANK',$3)
+    `,
+          [ids.a, ids.owner, cashAccountId],
+        ),
+      ),
+    ).rejects.toThrow("Fund location unavailable");
+  });
+
+  it("conserva el historial y limita las clasificaciones a los movimientos visibles", async () => {
+    const locations = (actor: string, company = simpleCompany) =>
+      scoped(actor, company, () =>
+        query<{ location: string }>(
+          "SELECT location FROM erp_private.historical_fund_locations($1) ORDER BY location",
+          [simpleCompany],
+        ),
+      );
+    expect(
+      (await locations(simpleOwner)).rows.map((row) => row.location),
+    ).toEqual(["OWNER_BANK", "OWNER_CASH"]);
+    expect((await locations(laura)).rows).toHaveLength(0);
+    await expect(
+      scoped(laura, simpleCompany, () =>
+        query("UPDATE company SET laura_membership_id=$1 WHERE id=$2", [
+          lauraMember,
+          simpleCompany,
+        ]),
+      ),
+    ).rejects.toThrow();
+    const otherMember = (
+      await query<{ id: string }>(
+        "SELECT id FROM membership WHERE company_id=$1 AND user_id=$2",
+        [ids.a, ids.sales],
+      )
+    ).rows[0].id;
+    await expect(
+      scoped(simpleOwner, simpleCompany, () =>
+        query("UPDATE company SET laura_membership_id=$1 WHERE id=$2", [
+          otherMember,
+          simpleCompany,
+        ]),
+      ),
+    ).rejects.toThrow("Invalid Laura membership");
+    await scoped(simpleOwner, simpleCompany, () =>
+      query("UPDATE company SET laura_membership_id=$1 WHERE id=$2", [
+        lauraMember,
+        simpleCompany,
+      ]),
+    );
+    expect(
+      (await locations(simpleOwner)).rows.map((row) => row.location),
+    ).toEqual(["OWNER_BANK", "OWNER_CASH", "LAURA_CASH"]);
+    expect((await locations(laura)).rows.map((row) => row.location)).toEqual([
+      "LAURA_CASH",
+    ]);
+    expect((await locations(ids.owner, ids.a)).rows).toHaveLength(0);
+    expect(
+      (
+        await query(
+          "SELECT method,fund_location FROM payment WHERE order_id=$1",
+          [simpleOrder],
+        )
+      ).rows,
+    ).toEqual([{ method: "Transferencia", fund_location: null }]);
+  });
+});
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "clasificación y filtros en Nueces Delitte",
+  () => {
+    it("filtra antes de paginar y conserva el autor y la auditoría de cada corrección", async () => {
+      const { listExpenses, saveExpense } =
+        await import("@/modules/expenses/service");
+      const { saveLauraMembership } = await import("@/modules/funds/service");
+      await saveLauraMembership(simpleOwner, "nueces-delitte", "");
+      await saveLauraMembership(simpleOwner, "nueces-delitte", lauraMember);
+      await expect(
+        saveLauraMembership(laura, "nueces-delitte", ""),
+      ).rejects.toThrow();
+      const ownerHistory = await listExpenses(simpleOwner, "nueces-delitte");
+      expect(
+        ownerHistory.find(
+          (expense) =>
+            expense.concept === "Efectivo de Laura capturado por el dueño",
+        )?.origin,
+      ).toBe("LAURA_CASH");
+      const historicalCredit = ownerHistory.find(
+        (expense) => expense.concept === "Crédito anterior",
+      )!;
+      expect(historicalCredit).toMatchObject({
+        origin: null,
+        payment_type: "Tarjeta de crédito",
+      });
+      const unclassified = await listExpenses(
+        simpleOwner,
+        "nueces-delitte",
+        1,
+        "",
+        "unclassified",
+      );
+      expect(unclassified.map((expense) => expense.concept).sort()).toEqual([
+        "Crédito anterior",
+        "Efectivo de empresa anterior",
+      ]);
+      const input = {
+        concept: "Gasto cruzado",
+        category: "Otros",
+        amount: "5",
+        spent_at: "2026-11-06T10:00",
+        responsible: "Laura",
+      };
+      const cross = await saveExpense(laura, "nueces-delitte", {
+        ...input,
+        fund_location: "OWNER_BANK",
+      });
+      await saveExpense(simpleOwner, "nueces-delitte", {
+        ...input,
+        id: cross.id,
+        fund_location: "OWNER_CASH",
+      });
+      const own = await listExpenses(
+        laura,
+        "nueces-delitte",
+        1,
+        "",
+        "OWNER_CASH",
+      );
+      expect(own).toMatchObject([
+        { id: cross.id, origin: "OWNER_CASH", created_by: laura },
+      ]);
+      const audit = await query<{ details: object }>(
+        "SELECT details FROM audit_event WHERE entity_id=$1 AND action='expense.updated'",
+        [cross.id],
+      );
+      expect(audit.rows[0].details).toMatchObject({
+        before: { fund_location: "OWNER_BANK" },
+        after: { fund_location: "OWNER_CASH" },
+      });
+      await scoped(simpleOwner, simpleCompany, () =>
+        query(
+          `
+        INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,fund_location)
+        SELECT gen_random_uuid(),$1,'Gasto reciente','Otros',100,'2026-11-14'::timestamptz+n*interval '1 minute','Dueño',$2,
+          CASE WHEN n <= 200 THEN 'LAURA_BANK'::"FundLocation" ELSE 'OWNER_CASH'::"FundLocation" END
+        FROM generate_series(1,401) AS n
+      `,
+          [simpleCompany, simpleOwner],
+        ),
+      );
+      const first = await listExpenses(
+        simpleOwner,
+        "nueces-delitte",
+        1,
+        simpleOwner,
+        "LAURA_BANK",
+      );
+      const second = await listExpenses(
+        simpleOwner,
+        "nueces-delitte",
+        2,
+        simpleOwner,
+        "LAURA_BANK",
+      );
+      expect(first).toHaveLength(200);
+      expect(second).toHaveLength(0);
+      expect(
+        await listExpenses(
+          simpleOwner,
+          "nueces-delitte",
+          2,
+          simpleOwner,
+          "OWNER_CASH",
+        ),
+      ).toHaveLength(2);
+    });
+
+    it("conserva el saldo del pedido, los métodos históricos y el destino al reintentar el cobro", async () => {
+      const { recordPayment, listPayments, reversePayment, savePaymentMethod } =
+        await import("@/modules/payments/service");
+      const { getOrder } = await import("@/modules/orders/service");
+      const { initializeOwnerAccounts } =
+        await import("@/modules/accounts/service");
+      const historical = await listPayments(
+        simpleOwner,
+        "nueces-delitte",
+        1,
+        "",
+        "OWNER_BANK",
+      );
+      expect(historical).toMatchObject([
+        { method: "Transferencia", destination: "OWNER_BANK" },
+      ]);
+      await expect(
+        initializeOwnerAccounts(simpleOwner, "nueces-delitte"),
+      ).rejects.toThrow("origen y destino");
+      await expect(
+        savePaymentMethod(simpleOwner, "nueces-delitte", {
+          name: "Otro",
+          active: true,
+        }),
+      ).rejects.toThrow("origen y destino");
+      const input = {
+        order_id: simpleOrder,
+        amount: "3",
+        paid_at: "2026-11-06T10:00",
+        idempotency_key: "90000000-0000-4000-8000-000000000007",
+        fund_location: "LAURA_BANK",
+      };
+      const payment = await recordPayment(laura, "nueces-delitte", input);
+      expect((await recordPayment(laura, "nueces-delitte", input)).id).toBe(
+        payment.id,
+      );
+      await expect(
+        recordPayment(laura, "nueces-delitte", {
+          ...input,
+          fund_location: "OWNER_BANK",
+        }),
+      ).rejects.toThrow("otros datos");
+      const detail = await getOrder(laura, "nueces-delitte", simpleOrder);
+      expect(detail.paid_cents).toBe(400n);
+      expect(detail.payments).toMatchObject([
+        { id: payment.id, destination: "LAURA_BANK", method: "" },
+      ]);
+      await reversePayment(
+        laura,
+        "nueces-delitte",
+        payment.id,
+        "Destino incorrecto",
+      );
+      expect(
+        (await getOrder(laura, "nueces-delitte", simpleOrder)).paid_cents,
+      ).toBe(100n);
+      expect(
+        (
+          await listPayments(
+            simpleOwner,
+            "nueces-delitte",
+            1,
+            laura,
+            "LAURA_BANK",
+          )
+        )[0].reversal?.reason,
+      ).toBe("Destino incorrecto");
+    });
+  },
+);
 
 describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
   "cuentas integradas en los servicios",

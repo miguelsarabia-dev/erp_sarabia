@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { usesSimpleFinance } from "@/modules/funds/locations";
 import { requireActor } from "@/modules/identity/service";
 import { accountOverview, accountTypeNames } from "@/modules/accounts/service";
 import { companyUsers } from "@/modules/companies/service";
@@ -23,6 +25,7 @@ export default async function Accounts({
   searchParams: Promise<{ message?: string }>;
 }) {
   const { company } = await params;
+  if (usesSimpleFinance(company)) redirect(`/${company}/pagos`);
   const actor = await requireActor();
   const [{ ctx, accounts, cardPayments }, users, { message }] =
     await Promise.all([

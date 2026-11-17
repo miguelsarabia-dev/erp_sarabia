@@ -1,35 +1,54 @@
-import { UserFilter, selectedUser, userName } from "@/shared/ui/user-filter";
+import {
+  UserFilter,
+  UserSelect,
+  selectedUser,
+  userName,
+} from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import { requireActor } from "@/modules/identity/service";
 import { listExpenses } from "@/modules/expenses/service";
 import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { accountOptions } from "@/modules/accounts/service";
 import { ExpenseForm } from "@/modules/expenses/form";
+import { FundFilterSelect } from "@/modules/funds/fields";
+import {
+  fundLabel,
+  selectedFund,
+  usesSimpleFinance,
+} from "@/modules/funds/locations";
 import { can } from "@/shared/permissions";
 import { money } from "@/shared/money";
 import { localDate } from "@/shared/dates";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
 import { Notice } from "@/shared/ui/forms";
+import { Button } from "@/shared/ui/button";
 export default async function Expenses({
   params,
   searchParams,
 }: {
   params: Promise<{ company: string }>;
-  searchParams: Promise<{ message?: string; page?: string; user?: string }>;
+  searchParams: Promise<{
+    message?: string;
+    page?: string;
+    user?: string;
+    fund?: string;
+  }>;
 }) {
   const { company } = await params;
   const actor = await requireActor();
   const query = await searchParams;
   const page = pageNumber(query.page);
   const users = await companyUsers(actor.id, company);
+  const simple = usesSimpleFinance(company);
+  const fund = simple ? selectedFund(query.fund) : "";
   const user = selectedUser(query.user, users);
   const [{ ctx }, expenses, { message }] = await Promise.all([
     companyOverview(actor.id, company),
-    listExpenses(actor.id, company, page, user),
+    listExpenses(actor.id, company, page, user, fund),
     searchParams,
   ]);
   const edit = can(ctx.role, "cash.write");
-  const accounts = await accountOptions(actor.id, company);
+  const accounts = simple ? [] : await accountOptions(actor.id, company);
   return (
     <>
       <PageHeading
@@ -55,7 +74,15 @@ export default async function Expenses({
           </details>
         </Panel>
       ) : null}
-      {ctx.role === "OWNER" ? (
+      {simple ? (
+        <form className="toolbar">
+          {ctx.role === "OWNER" ? (
+            <UserSelect users={users} value={user} />
+          ) : null}
+          <FundFilterSelect label="Filtrar por origen" value={fund} />
+          <Button variant="outline">Filtrar</Button>
+        </form>
+      ) : ctx.role === "OWNER" ? (
         <UserFilter users={users} value={user} />
       ) : (
         <p className="subtitle mb-4">Tus gastos registrados</p>
@@ -73,9 +100,19 @@ export default async function Expenses({
                 </h3>
                 <p className="record-note">
                   {e.category} · {localDate(e.spent_at, ctx.timezone)} ·{" "}
-                  {e.responsible} · {e.payment_type ?? "Pago sin registrar"} ·{" "}
-                  {e.account?.name ?? "Sin cuenta asignada"} · Registrado por:{" "}
-                  {userName(users, e.created_by)}
+                  {simple ? (
+                    <>
+                      Responsable: {e.responsible} · Origen:{" "}
+                      {fundLabel(e.origin)}
+                      {e.payment_type ? ` · ${e.payment_type}` : ""}
+                    </>
+                  ) : (
+                    <>
+                      {e.responsible} · {e.payment_type ?? "Pago sin registrar"}{" "}
+                      · {e.account?.name ?? "Sin cuenta asignada"}
+                    </>
+                  )}{" "}
+                  · Registrado por: {userName(users, e.created_by)}
                 </p>
               </div>
               <span className="font-medium">{money(e.amount_cents)}</span>
@@ -98,7 +135,12 @@ export default async function Expenses({
           <Empty>Registra gastos para completar la vista de tu empresa.</Empty>
         ) : null}
       </Panel>
-      <Pagination page={page} hasMore={expenses.length === 200} user={user} />
+      <Pagination
+        page={page}
+        hasMore={expenses.length === 200}
+        user={user}
+        fund={fund}
+      />
     </>
   );
 }

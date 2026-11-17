@@ -3,6 +3,13 @@ import { z } from "zod";
 import { companyTransaction, audit } from "@/shared/db/context";
 import { id, positiveAmount, text, must } from "@/shared/validation";
 import { requireAccount } from "@/modules/accounts/service";
+import { usesSimpleFinance, type FundFilter } from "@/modules/funds/locations";
+import {
+  fundLocationInput,
+  fundLocationWhere,
+  historicalFundLocations,
+  movementFundLocation,
+} from "@/modules/funds/service";
 import { localInstant } from "@/shared/dates";
 import {
   expenseCategories,
@@ -21,11 +28,13 @@ function snapshot(value: Expense) {
     responsible: value.responsible,
     payment_type: value.payment_type,
     account_id: value.account_id,
+    fund_location: value.fund_location,
     active: value.active,
   };
 }
 export const expenseSchema = z.object({
   id: id.optional(),
+  fund_location: fundLocationInput,
   account_id: z
     .union([id, z.literal("")])
     .optional()
@@ -48,6 +57,9 @@ export function saveExpense(actor: string, slug: string, input: unknown) {
     id: recordId,
     amount,
     spent_at,
+    fund_location,
+    account_id,
+    payment_type,
     ...data
   } = expenseSchema.parse(input);
   return companyTransaction(actor, slug, "cash.write", async (tx, ctx) => {
@@ -64,39 +76,51 @@ export function saveExpense(actor: string, slug: string, input: unknown) {
       )
     )
       throw new DomainError("Selecciona un responsable del catálogo.");
-    if (!data.account_id && (!before || before.account_id))
-      throw new DomainError("Selecciona de dónde salió el dinero.");
-    if (data.account_id) {
-      const account = await requireAccount(
-        tx,
-        ctx.companyId,
-        data.account_id,
-        false,
-        before?.account_id,
-      );
-      data.payment_type =
-        account.type === "CASH"
-          ? "Efectivo"
-          : account.type === "CREDIT"
-            ? "Tarjeta de crédito"
-            : "Tarjeta de débito";
-    }
-    if (!data.payment_type && (!before || before.payment_type))
-      throw new DomainError("Selecciona un tipo de pago.");
-    if (
-      data.payment_type &&
-      !isCatalogValue(
-        data.payment_type,
-        expensePaymentTypes,
-        before?.payment_type ?? undefined,
-      )
-    )
-      throw new DomainError("Selecciona un tipo de pago del catálogo.");
     const fields = {
       ...data,
       amount_cents: amount,
       spent_at: localInstant(spent_at, ctx.timezone),
+      account_id,
+      payment_type,
+      fund_location,
     };
+    if (usesSimpleFinance(ctx.slug)) {
+      if (!fund_location && (!before || before.fund_location))
+        throw new DomainError("Selecciona el origen del dinero.");
+      fields.account_id = before?.account_id ?? null;
+      fields.payment_type = before?.payment_type ?? null;
+    } else {
+      if (fund_location)
+        throw new DomainError("Selecciona una cuenta de origen.");
+      if (!account_id && (!before || before.account_id))
+        throw new DomainError("Selecciona de dónde salió el dinero.");
+      if (account_id) {
+        const account = await requireAccount(
+          tx,
+          ctx.companyId,
+          account_id,
+          false,
+          before?.account_id,
+        );
+        fields.payment_type =
+          account.type === "CASH"
+            ? "Efectivo"
+            : account.type === "CREDIT"
+              ? "Tarjeta de crédito"
+              : "Tarjeta de débito";
+      }
+      if (!fields.payment_type && (!before || before.payment_type))
+        throw new DomainError("Selecciona un tipo de pago.");
+      if (
+        fields.payment_type &&
+        !isCatalogValue(
+          fields.payment_type,
+          expensePaymentTypes,
+          before?.payment_type ?? undefined,
+        )
+      )
+        throw new DomainError("Selecciona un tipo de pago del catálogo.");
+    }
     const record = recordId
       ? await tx.expense.update({
           where: { company_id_id: { company_id: ctx.companyId, id: recordId } },
@@ -118,14 +142,28 @@ export function saveExpense(actor: string, slug: string, input: unknown) {
     return record;
   });
 }
-export function listExpenses(actor: string, slug: string, page = 1, user = "") {
-  return companyTransaction(actor, slug, "read", (tx) =>
-    tx.expense.findMany({
-      where: user ? { created_by: user } : {},
+export function listExpenses(
+  actor: string,
+  slug: string,
+  page = 1,
+  user = "",
+  fund: FundFilter = "",
+) {
+  return companyTransaction(actor, slug, "read", async (tx, ctx) => {
+    const history = await historicalFundLocations(tx, ctx);
+    const expenses = await tx.expense.findMany({
+      where: {
+        ...(user ? { created_by: user } : {}),
+        ...fundLocationWhere(usesSimpleFinance(ctx.slug) ? fund : "", history),
+      },
       include: { account: true },
-      orderBy: { spent_at: "desc" },
+      orderBy: [{ spent_at: "desc" }, { id: "desc" }],
       take: 200,
       skip: (page - 1) * 200,
-    }),
-  );
+    });
+    return expenses.map((expense) => ({
+      ...expense,
+      origin: movementFundLocation(expense, history),
+    }));
+  });
 }

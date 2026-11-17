@@ -11,12 +11,21 @@ import {
 } from "@/shared/validation";
 import { lockOrder } from "@/modules/orders/service";
 import { requireAccount } from "@/modules/accounts/service";
+import { usesSimpleFinance, type FundFilter } from "@/modules/funds/locations";
+import {
+  fundLocationInput,
+  fundLocationWhere,
+  historicalFundLocations,
+  movementFundLocation,
+  requireAccountFinance,
+} from "@/modules/funds/service";
 import { localInstant } from "@/shared/dates";
 export const paymentSchema = z.object({
   order_id: id,
-  account_id: id,
+  account_id: id.optional(),
+  fund_location: fundLocationInput,
   amount: positiveAmount,
-  method: text,
+  method: text.optional(),
   reference: optionalText,
   paid_at: text,
   idempotency_key: id,
@@ -38,6 +47,7 @@ export function savePaymentMethod(actor: string, slug: string, input: unknown) {
     .object({ id: id.optional(), name: text, active: z.boolean() })
     .parse(input);
   return companyTransaction(actor, slug, "finance.write", async (tx, ctx) => {
+    requireAccountFinance(ctx.slug);
     if (data.id)
       must(await tx.paymentMethod.findFirst({ where: { id: data.id } }));
     const record = data.id
@@ -64,6 +74,18 @@ export function savePaymentMethod(actor: string, slug: string, input: unknown) {
 export function recordPayment(actor: string, slug: string, input: unknown) {
   const data = paymentSchema.parse(input);
   return companyTransaction(actor, slug, "cash.write", async (tx, ctx) => {
+    const simple = usesSimpleFinance(ctx.slug);
+    const fund = data.fund_location;
+    const accountId = simple ? null : data.account_id;
+    const paymentMethod = simple ? "" : data.method;
+    if (simple && !fund)
+      throw new DomainError("Selecciona el destino del dinero.");
+    if (!simple && (fund || !accountId))
+      throw new DomainError("Selecciona una cuenta de destino.");
+    if (paymentMethod === undefined)
+      throw new DomainError(
+        "Selecciona un método de pago activo del catálogo.",
+      );
     const order = await lockOrder(tx, ctx.companyId, data.order_id);
     const paidAt = localInstant(data.paid_at, ctx.timezone);
     const prior = await tx.payment.findUnique({
@@ -78,22 +100,25 @@ export function recordPayment(actor: string, slug: string, input: unknown) {
       if (
         prior.order_id !== order.id ||
         prior.amount_cents !== data.amount ||
-        prior.method !== data.method ||
-        prior.account_id !== data.account_id ||
+        prior.method !== paymentMethod ||
+        prior.account_id !== accountId ||
+        prior.fund_location !== fund ||
         prior.reference !== data.reference ||
         prior.paid_at.getTime() !== paidAt.getTime()
       )
         throw new DomainError("La solicitud ya fue utilizada con otros datos.");
       return prior;
     }
-    await requireAccount(tx, ctx.companyId, data.account_id, true);
-    const method = await tx.paymentMethod.findFirst({
-      where: { company_id: ctx.companyId, name: data.method, active: true },
-    });
-    if (!method)
-      throw new DomainError(
-        "Selecciona un método de pago activo del catálogo.",
-      );
+    if (accountId) {
+      await requireAccount(tx, ctx.companyId, accountId, true);
+      const method = await tx.paymentMethod.findFirst({
+        where: { company_id: ctx.companyId, name: paymentMethod, active: true },
+      });
+      if (!method)
+        throw new DomainError(
+          "Selecciona un método de pago activo del catálogo.",
+        );
+    }
     if (order.status !== "CONFIRMED")
       throw new DomainError("Sólo puedes cobrar pedidos confirmados.");
     const paid = order.paid_cents;
@@ -104,8 +129,9 @@ export function recordPayment(actor: string, slug: string, input: unknown) {
         company_id: ctx.companyId,
         order_id: order.id,
         amount_cents: data.amount,
-        method: data.method,
-        account_id: data.account_id,
+        method: paymentMethod,
+        account_id: accountId,
+        fund_location: fund,
         reference: data.reference,
         paid_at: paidAt,
         created_by: actor,
@@ -115,6 +141,7 @@ export function recordPayment(actor: string, slug: string, input: unknown) {
     await audit(tx, ctx, "payment.recorded", record.id, {
       amount_cents: data.amount.toString(),
       order_id: order.id,
+      ...(simple ? { fund_location: fund } : {}),
     });
     return record;
   });
@@ -148,14 +175,28 @@ export function reversePayment(
     return record;
   });
 }
-export function listPayments(actor: string, slug: string, page = 1, user = "") {
-  return companyTransaction(actor, slug, "read", (tx) =>
-    tx.payment.findMany({
-      where: user ? { created_by: user } : {},
+export function listPayments(
+  actor: string,
+  slug: string,
+  page = 1,
+  user = "",
+  fund: FundFilter = "",
+) {
+  return companyTransaction(actor, slug, "read", async (tx, ctx) => {
+    const history = await historicalFundLocations(tx, ctx);
+    const payments = await tx.payment.findMany({
+      where: {
+        ...(user ? { created_by: user } : {}),
+        ...fundLocationWhere(usesSimpleFinance(ctx.slug) ? fund : "", history),
+      },
       include: { order: true, reversal: true, account: true },
-      orderBy: { paid_at: "desc" },
+      orderBy: [{ paid_at: "desc" }, { id: "desc" }],
       take: 200,
       skip: (page - 1) * 200,
-    }),
-  );
+    });
+    return payments.map((payment) => ({
+      ...payment,
+      destination: movementFundLocation(payment, history),
+    }));
+  });
 }

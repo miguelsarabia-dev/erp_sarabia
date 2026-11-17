@@ -11,6 +11,10 @@ import {
   DomainError,
 } from "@/shared/validation";
 import { lineTotal, orderTotals } from "@/shared/money";
+import {
+  historicalFundLocations,
+  movementFundLocation,
+} from "@/modules/funds/service";
 export const orderSchema = z.object({
   id: id.optional(),
   version: z.coerce.number().int().min(0).default(0),
@@ -66,7 +70,7 @@ export function orderOptions(actor: string, slug: string) {
 }
 export function getOrder(actor: string, slug: string, orderId: string) {
   id.parse(orderId);
-  return companyTransaction(actor, slug, "read", async (tx) => {
+  return companyTransaction(actor, slug, "read", async (tx, ctx) => {
     const order = must(
       await tx.order.findFirst({
         where: { id: orderId },
@@ -83,7 +87,15 @@ export function getOrder(actor: string, slug: string, orderId: string) {
     const [total] = await tx.$queryRaw<
       { paid_cents: bigint }[]
     >`SELECT erp_private.order_paid(${orderId}::uuid) AS paid_cents`;
-    return { ...order, paid_cents: total.paid_cents };
+    const history = await historicalFundLocations(tx, ctx);
+    return {
+      ...order,
+      paid_cents: total.paid_cents,
+      payments: order.payments.map((payment) => ({
+        ...payment,
+        destination: movementFundLocation(payment, history),
+      })),
+    };
   });
 }
 export function saveOrder(actor: string, slug: string, input: unknown) {
