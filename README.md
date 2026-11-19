@@ -36,15 +36,24 @@ npm run db:generate
 # Si aún no configuraste la contraseña del rol erp_runtime, consulta docs/deployment.md.
 ```
 
-### Acceso local para pruebas
+### Acceso de Miguel y Laura
 
-Para asignar una cuenta de prueba como dueña de la empresa existente `nueces-delitte`, ejecuta:
+Las cuentas principales de Nueces Delitte usan Supabase Auth con correo y contraseña:
+
+- **Miguel**: `miguel@delit.com`, con rol OWNER.
+- **Laura**: `laura@delit.com`, con rol ADMIN y vinculada a su dinero en Configuración.
+
+Para prepararlas, configura `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL` y `SUPABASE_SECRET_KEY`, aplica `npm run db:deploy` y ejecuta:
 
 ```sh
 npm run user:delitte
 ```
 
-El usuario es `dueno.prueba@example.com` y la contraseña es `delitte123`. El comando no crea la empresa: falla si no existe con ese identificador. Si ya se ejecutó antes, restablece la contraseña y reactiva la membresía OWNER. Si la base de datos todavía tiene la restricción que obliga a los perfiles a existir en `auth.users`, ejecuta `npm run db:deploy` para aplicar la migración que la retira.
+El comando requiere la empresa existente `nueces-delitte`. Conserva los identificadores y el historial de las cuentas anteriores de prueba, actualiza nombres y correos, crea las identidades confirmadas en Supabase Auth y reactiva las membresías. No envía invitaciones. Genera y muestra contraseñas; puedes elegirlas mediante `MIGUEL_PASSWORD` y `LAURA_PASSWORD` en el entorno del comando. Volver a ejecutarlo restablece ambas contraseñas.
+
+Define `AUTH_MODE=supabase` en el entorno de la aplicación y reinicia el servidor para entrar en `/login`. Las contraseñas y claves no se guardan en Git.
+
+### Acceso local para pruebas aisladas
 
 En `npm run dev`, la aplicación usa autenticación local por defecto. Después de aplicar las migraciones, crea un usuario y una empresa de pruebas con la conexión administrativa `DIRECT_URL` configurada en `.env`:
 
@@ -78,7 +87,7 @@ También se puede ejecutar `TEST_DATABASE_URL=... npm run test:db` contra una ba
 ## Organización
 
 - `src/app`: páginas, acciones de servidor y callback de Auth; ninguna ruta consulta Prisma directamente.
-- `src/modules`: identidad, empresas, CRM, catálogo, pedidos, pagos, gastos y dashboard.
+- `src/modules`: identidad, empresas, CRM, catálogo, pedidos, pagos, gastos, mano de obra, reportes y dashboard.
 - `src/shared`: permisos, contexto transaccional, dinero, fechas y componentes compatibles con shadcn/ui.
 - `prisma`: modelo, migraciones de tablas, RLS, restricciones y funciones limitadas.
 - `tests`: dominio, seguridad, casos de uso y navegador; `scripts`: preparación y verificación.
@@ -86,5 +95,11 @@ También se puede ejecutar `TEST_DATABASE_URL=... npm run test:db` contra una ba
 Consulta [arquitectura y reglas](docs/architecture.md), [despliegue y recuperación](docs/deployment.md) y [estado de verificación](docs/verification.md).
 
 ## Alcance
+
+**Reportes → Corte semanal** consulta semanas de lunes a domingo en la zona horaria de la empresa. Presenta ventas cobradas, gastos activos y utilidad del corte (cobros menos gastos), con desglose por dueño del dinero, banco/efectivo, categoría de gasto y día. La atribución usa destino de cobros y origen de gastos, independientemente del capturista o responsable. Los movimientos históricos sin clasificación forman parte del general; los cobros revertidos y gastos inactivos quedan excluidos. El reporte respeta los mismos permisos de lectura que Gastos y Pagos y muestra una indicación cuando la vista se limita a registros propios. Esta consulta no requiere tablas nuevas.
+
+En **Mano de obra** se administran empleados sin cuenta de acceso y sus trabajos de nuez garapiñada o nuez con chocolate. Cada registro conserva fecha, kilos (hasta tres decimales), tarifa e importe calculado en centavos. Ambos productos proponen $40/kg; cambiar una tarifa no modifica trabajos anteriores. Los cortes permiten elegir fechas y empleado, con agrupación diaria o semanal de lunes a domingo.
+
+**Registrar pago y gasto** liquida los trabajos pendientes del empleado en el periodo y crea un único gasto de categoría Mano de obra, con la fecha real de pago y el origen del dinero seleccionado. Los trabajos pagados y su gasto quedan protegidos. Para corregirlos, anula el corte con un motivo: el gasto queda inactivo y los trabajos vuelven a pendientes. El dueño consulta toda la empresa; los demás usuarios consultan sus propios trabajos y pagos, siguiendo el acceso de Gastos. La migración `202611180001_labor` se aplica con el procedimiento habitual de despliegue.
 
 MXN, descuento fijo por pedido y envío, cantidades enteras o de hasta tres decimales, cobros manuales sin sobrepagos y reversos para corregir errores. Ingresos se derivan de pagos no revertidos. Se excluyen inventario, CFDI, impuestos, reembolsos bancarios, crédito a favor, costos y margen.

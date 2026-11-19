@@ -74,6 +74,9 @@ model Company {
   audits      AuditEvent[]
   cash_accounts FinancialAccount[]
   card_payments CreditCardPayment[]
+  employees Employee[]
+  labor_entries LaborEntry[]
+  labor_payments LaborPayment[]
   @@map("company")
 }
 
@@ -261,11 +264,73 @@ model Expense {
   created_by      String   @db.Uuid
   created_at      DateTime @default(now()) @db.Timestamptz(3)
   company         Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  labor_payment   LaborPayment?
   @@unique([company_id, id])
   @@index([company_id, created_by], map: "expense_company_created_by_idx")
   @@index([company_id, spent_at])
   @@index([company_id, account_id], map: "expense_account_idx")
   @@map("expense")
+}
+
+model Employee {
+  id String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  name String
+  active Boolean @default(true)
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  entries LaborEntry[]
+  payments LaborPayment[]
+  @@unique([company_id, id])
+  @@index([company_id, active, name])
+  @@map("employee")
+}
+
+model LaborEntry {
+  id String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  employee_id String @db.Uuid
+  worked_on DateTime @db.Date
+  product String
+  quantity_milli BigInt
+  rate_cents BigInt
+  total_cents BigInt
+  notes String @default("")
+  active Boolean @default(true)
+  payment_id String? @db.Uuid
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [company_id, employee_id], references: [company_id, id], onDelete: Restrict)
+  payment LaborPayment? @relation(fields: [company_id, payment_id], references: [company_id, id], onDelete: Restrict)
+  @@unique([company_id, id])
+  @@index([company_id, employee_id, worked_on])
+  @@index([company_id, payment_id])
+  @@map("labor_entry")
+}
+
+model LaborPayment {
+  id String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  employee_id String @db.Uuid
+  expense_id String @unique @db.Uuid
+  period_start DateTime @db.Date
+  period_end DateTime @db.Date
+  idempotency_key String @db.Uuid
+  cancelled_at DateTime? @db.Timestamptz(3)
+  cancellation_reason String @default("")
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [company_id, employee_id], references: [company_id, id], onDelete: Restrict)
+  expense Expense @relation(fields: [company_id, expense_id], references: [company_id, id], onDelete: Restrict)
+  entries LaborEntry[]
+  @@unique([company_id, id])
+  @@unique([company_id, expense_id])
+  @@unique([company_id, idempotency_key])
+  @@index([company_id, employee_id, period_start])
+  @@map("labor_payment")
 }
 
 model AuditEvent {

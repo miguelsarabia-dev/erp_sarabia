@@ -22,6 +22,7 @@ import { localDate } from "@/shared/dates";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
 import { Notice } from "@/shared/ui/forms";
 import { Button } from "@/shared/ui/button";
+import Link from "next/link";
 export default async function Expenses({
   params,
   searchParams,
@@ -55,6 +56,11 @@ export default async function Expenses({
         eyebrow="Finanzas bajo control"
         title="Gastos"
         description="Registra los egresos de tu empresa y conserva sus correcciones."
+        action={
+          <Button asChild variant="outline">
+            <Link href={`/${company}/mano-de-obra`}>Mano de obra</Link>
+          </Button>
+        }
       />
       <Notice message={message} />
       {edit ? (
@@ -118,7 +124,20 @@ export default async function Expenses({
               <span className="font-medium">{money(e.amount_cents)}</span>
             </summary>
             <div className="editor-body">
-              {edit ? (
+              {e.labor_payment ? (
+                <p>
+                  Gasto generado por un corte de mano de obra.{" "}
+                  <Link
+                    className="link"
+                    href={`/${company}/mano-de-obra?start=${e.labor_payment.period_start.toISOString().slice(0, 10)}&end=${e.labor_payment.period_end.toISOString().slice(0, 10)}`}
+                  >
+                    Ver corte
+                    {e.labor_payment.cancelled_at
+                      ? " anulado"
+                      : " o anular para corregir"}
+                  </Link>
+                </p>
+              ) : edit ? (
                 <ExpenseForm
                   slug={company}
                   timezone={ctx.timezone}

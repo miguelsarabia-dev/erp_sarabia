@@ -6,6 +6,7 @@ export const expenseCategories = [
   "Servicios",
   "Renta",
   "Nómina",
+  "Mano de obra",
   "Equipo y mantenimiento",
   "Publicidad",
   "Impuestos y comisiones",

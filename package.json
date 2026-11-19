@@ -22,7 +22,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:bootstrap": "tsx scripts/bootstrap.ts",
     "user:local": "tsx scripts/local-user.ts",
-    "user:delitte": "tsx scripts/local-user.ts --email dueno.prueba@example.com --password delitte123 --company nueces-delitte --role OWNER"
+    "user:delitte": "tsx scripts/setup-users.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

@@ -135,13 +135,25 @@ Abre **Resumen** para consultar la actividad de la empresa. Por defecto, el peri
 
 Debajo de los indicadores aparecen pedidos del periodo y gastos recientes, con enlaces a sus secciones. Los importes pueden cambiar al corregir gastos, revertir pagos o cancelar pedidos.
 
-## 9. Configuración de la empresa
+## 9. Consultar el corte semanal
+
+1. Abre **Reportes → Corte semanal** desde el submenú.
+2. En **Fecha de la semana**, elige cualquier día de la semana que quieres consultar. El corte abarca de lunes a domingo en la zona horaria de la empresa.
+3. Selecciona **General**, **Dueño**, **Laura** o **Sin clasificar** en **Dueño del dinero** y pulsa **Consultar corte**. También puedes navegar entre semanas con los enlaces anterior, actual y siguiente.
+
+El reporte muestra **Ventas cobradas**, **Gastos** y **Utilidad del corte = ventas cobradas − gastos**. Las ventas se cuentan cuando se cobra el dinero, aunque el pedido corresponda a otra semana. Los gastos incluyen la mano de obra cuyo pago ya fue registrado como gasto.
+
+El desglose usa el destino de cada cobro y el origen de cada gasto. Por ejemplo, un gasto capturado por Laura con origen **Banco de Dueño** se suma al dinero del dueño; la persona seleccionada en **Responsable** no cambia esta clasificación. Debajo aparecen los desgloses por dueño del dinero, banco/efectivo, categoría de gasto y día. Los movimientos históricos que no se pueden clasificar permanecen en **Sin clasificar** y forman parte del total general.
+
+El dueño puede consultar todos los movimientos de la empresa. Los demás usuarios ven sus propios registros y una indicación de vista limitada. Los pagos revertidos y los gastos inactivos se excluyen; las correcciones actualizan el corte consultado.
+
+## 10. Configuración de la empresa
 
 En **Configuración → Empresa**, el dueño puede cambiar el **Nombre de la empresa** y la **Zona horaria IANA**, y luego pulsar **Guardar configuración**. La moneda es MXN. Los demás roles pueden consultar estos datos.
 
 En **Configuración → Usuario de Laura**, el dueño puede elegir el usuario de Laura y pulsar **Guardar usuario de Laura**. Esto permite clasificar movimientos anteriores vinculados a sus cuentas de débito o efectivo personal.
 
-## 10. Alcance actual
+## 11. Alcance actual
 
 El sistema permite gestionar empresas, accesos, clientes, productos, pedidos, pagos manuales, reversos, gastos y un resumen de actividad. Actualmente **no** lleva inventario, facturas CFDI, impuestos, reembolsos bancarios, saldos a favor, costos ni márgenes. El resumen es una vista operativa, no un cierre contable.
 

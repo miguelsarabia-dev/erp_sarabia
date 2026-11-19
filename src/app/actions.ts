@@ -23,6 +23,12 @@ import {
   savePaymentMethod,
 } from "@/modules/payments/service";
 import { saveExpense } from "@/modules/expenses/service";
+import {
+  saveEmployee,
+  saveLaborEntry,
+  payLabor,
+  cancelLaborPayment,
+} from "@/modules/labor/service";
 import { saveLauraMembership } from "@/modules/funds/service";
 import {
   createCompany,
@@ -42,6 +48,50 @@ import {
 } from "@/modules/accounts/service";
 const fields = (form: FormData) => Object.fromEntries(form.entries());
 const str = (form: FormData, key: string) => String(form.get(key) ?? "");
+function laborPath(slug: string, form: FormData) {
+  const query = new URLSearchParams();
+  for (const key of ["start", "end"]) {
+    const value = str(form, key);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) query.set(key, value);
+  }
+  return `/${slug}/mano-de-obra${query.size ? `?${query}` : ""}`;
+}
+export async function employeeAction(slug: string, form: FormData) {
+  return perform(laborPath(slug, form), (actor) =>
+    saveEmployee(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+export async function laborEntryAction(slug: string, form: FormData) {
+  return perform(laborPath(slug, form), (actor) =>
+    saveLaborEntry(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+export async function laborPaymentAction(slug: string, form: FormData) {
+  return perform(laborPath(slug, form), (actor) =>
+    payLabor(actor, slug, {
+      ...fields(form),
+      entry_ids: form.getAll("entry_ids"),
+    }),
+  );
+}
+export async function cancelLaborPaymentAction(slug: string, form: FormData) {
+  return perform(laborPath(slug, form), (actor) =>
+    cancelLaborPayment(
+      actor,
+      slug,
+      str(form, "payment_id"),
+      str(form, "reason"),
+    ),
+  );
+}
 function failure(error: unknown) {
   if (error instanceof ZodError)
     return error.issues[0]?.message ?? "Revisa los datos.";

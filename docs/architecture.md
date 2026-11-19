@@ -52,7 +52,8 @@ Las claves y autores originales son inmutables. El dueño no puede eliminarse ni
 - Pagos manuales positivos sólo en pedidos confirmados. Un bloqueo de fila serializa abonos, reversos y cancelaciones del mismo pedido. Una clave de idempotencia impide duplicar una solicitud reintentada. PostgreSQL vuelve a comprobar el saldo.
 - Un reverso corrige una captura errónea. No implica devolución de dinero. Los ingresos del periodo usan la fecha del pago y excluyen los pagos revertidos; las correcciones recalculan el ingreso histórico. No existe tabla de ingresos independiente.
 - Instantes UTC mediante timestamptz. Entradas y presentación usan la zona IANA de la empresa. Rangos incluyen el inicio del primer día local y excluyen el inicio del día siguiente al último.
-- Dashboard: valor y número de pedidos confirmados en el periodo, cobros no revertidos del periodo, gastos activos del periodo y saldo acumulado al cierre. Los gastos corregidos se recalculan; no hay cierres contables ni cálculo de utilidad.
+- Dashboard: valor y número de pedidos confirmados en el periodo, cobros no revertidos del periodo, gastos activos del periodo y saldo acumulado al cierre. Los gastos corregidos se recalculan; no hay cierres contables.
+- Reportes: catálogo extensible y submenú, con un corte semanal de lunes a domingo. La utilidad del corte es cobros vigentes menos gastos activos de la semana, en centavos enteros; los desgloses por titular, fondo, categoría y día concilian con el total. La atribución usa `fund_location` y la clasificación de cuentas históricas, sin depender de `created_by` ni de `responsible`. RLS conserva la visibilidad de movimientos por empresa y usuario, y la interfaz identifica las vistas parciales. El reporte consulta todos los movimientos de la semana sin el límite de 200 de los historiales.
 
 ## Evolución y decisiones reservadas
 

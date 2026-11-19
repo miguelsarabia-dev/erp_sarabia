@@ -1340,3 +1340,470 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
     });
   },
 );
+
+describe("seguridad de mano de obra", () => {
+  const employee = "a0000000-0000-4000-8000-000000000001";
+  const work = "a0000000-0000-4000-8000-000000000002";
+  it("aísla empleados por empresa y rechaza escrituras de consulta", async () => {
+    await scoped(simpleOwner, simpleCompany, () =>
+      query(
+        "INSERT INTO employee(id,company_id,name,created_by) VALUES($1,$2,'Empleado de prueba',$3)",
+        [employee, simpleCompany, simpleOwner],
+      ),
+    );
+    expect(
+      (await scoped(ids.owner, ids.a, () => query("SELECT * FROM employee")))
+        .rows,
+    ).toHaveLength(0);
+    await expect(
+      scoped(ids.viewer, ids.a, () =>
+        query(
+          "INSERT INTO employee(company_id,name,created_by) VALUES($1,'Sin permiso',$2)",
+          [ids.a, ids.viewer],
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+  it("protege el cálculo, la autoría y las referencias entre empresas", async () => {
+    const insert =
+      "INSERT INTO labor_entry(id,company_id,employee_id,worked_on,product,quantity_milli,rate_cents,total_cents,created_by) VALUES($1,$2,$3,'2026-11-18','Nuez garapiñada',5000,4000,$4,$5)";
+    await expect(
+      scoped(simpleOwner, simpleCompany, () =>
+        query(insert, [work, simpleCompany, employee, 1, simpleOwner]),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(simpleOwner, simpleCompany, () =>
+        query(insert, [work, simpleCompany, employee, 20000, laura]),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.owner, ids.a, () =>
+        query(insert, [work, ids.a, employee, 20000, ids.owner]),
+      ),
+    ).rejects.toThrow();
+    await scoped(simpleOwner, simpleCompany, () =>
+      query(insert, [work, simpleCompany, employee, 20000, simpleOwner]),
+    );
+    expect(
+      (
+        await scoped(laura, simpleCompany, () =>
+          query("SELECT * FROM labor_entry"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await expect(
+      scoped(simpleOwner, simpleCompany, () =>
+        query("UPDATE labor_entry SET created_by=$1 WHERE id=$2", [
+          laura,
+          work,
+        ]),
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "cortes de mano de obra con Prisma",
+  () => {
+    afterAll(async () => {
+      const { database } = await import("@/shared/db/client");
+      await database().$disconnect();
+    });
+    it("paga una sola vez, enlaza gastos, bloquea correcciones y permite anular y volver a pagar", async () => {
+      const {
+        saveEmployee,
+        saveLaborEntry,
+        payLabor,
+        cancelLaborPayment,
+        laborOverview,
+      } = await import("@/modules/labor/service");
+      const { saveExpense } = await import("@/modules/expenses/service");
+      const { dashboard } = await import("@/modules/dashboard/service");
+      const employee = await saveEmployee(simpleOwner, "nueces-delitte", {
+        name: "Ana producción",
+      });
+      const base = {
+        employee_id: employee.id,
+        worked_on: "2026-11-18",
+        product: "Nuez garapiñada",
+        kilos: "5",
+        rate: "40",
+      };
+      const first = await saveLaborEntry(simpleOwner, "nueces-delitte", base);
+      const second = await saveLaborEntry(simpleOwner, "nueces-delitte", {
+        ...base,
+        product: "Nuez con chocolate",
+        kilos: "1.25",
+      });
+      const excluded = await saveLaborEntry(simpleOwner, "nueces-delitte", {
+        ...base,
+        active: false,
+      });
+      const input = {
+        employee_id: employee.id,
+        start: "2026-11-16",
+        end: "2026-11-22",
+        entry_ids: [first.id, second.id],
+        expected_total: "250",
+        idempotency_key: "a0000000-0000-4000-8000-000000000010",
+        spent_at: "2026-11-23T12:00",
+        responsible: "Dueño",
+        fund_location: "OWNER_CASH",
+      };
+      const before = await dashboard(
+        simpleOwner,
+        "nueces-delitte",
+        "2026-11-23",
+        "2026-11-23",
+      );
+      const workDayBefore = await dashboard(
+        simpleOwner,
+        "nueces-delitte",
+        "2026-11-18",
+        "2026-11-18",
+      );
+      await expect(
+        payLabor(simpleOwner, "nueces-delitte", {
+          ...input,
+          expected_total: "200",
+        }),
+      ).rejects.toThrow("corte cambió");
+      const [payment, retry] = await Promise.all([
+        payLabor(simpleOwner, "nueces-delitte", input),
+        payLabor(simpleOwner, "nueces-delitte", input),
+      ]);
+      expect(retry.id).toBe(payment.id);
+      await expect(
+        payLabor(simpleOwner, "nueces-delitte", {
+          ...input,
+          fund_location: "OWNER_BANK",
+        }),
+      ).rejects.toThrow("otros datos");
+      const data = await laborOverview(
+        simpleOwner,
+        "nueces-delitte",
+        input.start,
+        input.end,
+        employee.id,
+      );
+      expect(
+        data.entries.filter((entry) => entry.payment_id === payment.id),
+      ).toHaveLength(2);
+      expect(
+        data.entries.find((entry) => entry.id === excluded.id)?.payment_id,
+      ).toBeNull();
+      expect(data.payments[0].expense.amount_cents).toBe(25000n);
+      expect(data.payments[0].expense.spent_at.toISOString()).toBe(
+        "2026-11-23T18:00:00.000Z",
+      );
+      expect(
+        (
+          await dashboard(
+            simpleOwner,
+            "nueces-delitte",
+            "2026-11-23",
+            "2026-11-23",
+          )
+        ).spent,
+      ).toBe(before.spent + 25000n);
+      expect(
+        (
+          await dashboard(
+            simpleOwner,
+            "nueces-delitte",
+            "2026-11-18",
+            "2026-11-18",
+          )
+        ).spent,
+      ).toBe(workDayBefore.spent);
+      await expect(
+        saveLaborEntry(simpleOwner, "nueces-delitte", {
+          ...base,
+          id: first.id,
+          kilos: "6",
+        }),
+      ).rejects.toThrow("Anula el corte");
+      await expect(
+        saveExpense(simpleOwner, "nueces-delitte", {
+          id: payment.expense_id,
+          concept: "Alterado",
+          category: "Mano de obra",
+          amount: "1",
+          spent_at: input.spent_at,
+          responsible: "Dueño",
+          fund_location: "OWNER_CASH",
+        }),
+      ).rejects.toThrow("pertenece a un corte");
+      await expect(
+        scoped(simpleOwner, simpleCompany, () =>
+          query("UPDATE expense SET amount_cents=1 WHERE id=$1", [
+            payment.expense_id,
+          ]),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        scoped(simpleOwner, simpleCompany, () =>
+          query("UPDATE labor_entry SET payment_id=NULL WHERE id=$1", [
+            first.id,
+          ]),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        payLabor(simpleOwner, "nueces-delitte", {
+          ...input,
+          idempotency_key: "a0000000-0000-4000-8000-000000000011",
+        }),
+      ).rejects.toThrow("corte cambió");
+      await expect(
+        cancelLaborPayment(laura, "nueces-delitte", payment.id, "Ajeno"),
+      ).rejects.toThrow();
+      await cancelLaborPayment(
+        simpleOwner,
+        "nueces-delitte",
+        payment.id,
+        "Corregir kilos",
+      );
+      const cancelled = await laborOverview(
+        simpleOwner,
+        "nueces-delitte",
+        input.start,
+        input.end,
+        employee.id,
+      );
+      expect(cancelled.entries.every((entry) => !entry.payment_id)).toBe(true);
+      expect(cancelled.payments[0].expense.active).toBe(false);
+      expect(
+        (
+          await dashboard(
+            simpleOwner,
+            "nueces-delitte",
+            "2026-11-23",
+            "2026-11-23",
+          )
+        ).spent,
+      ).toBe(before.spent);
+      await saveLaborEntry(simpleOwner, "nueces-delitte", {
+        ...base,
+        id: first.id,
+        kilos: "6",
+      });
+      await expect(
+        payLabor(simpleOwner, "nueces-delitte", {
+          ...input,
+          idempotency_key: "a0000000-0000-4000-8000-000000000012",
+        }),
+      ).rejects.toThrow("corte cambió");
+      const corrected = await payLabor(simpleOwner, "nueces-delitte", {
+        ...input,
+        expected_total: "290",
+        idempotency_key: "a0000000-0000-4000-8000-000000000012",
+      });
+      expect(corrected.expense_id).not.toBe(payment.expense_id);
+      expect(
+        (
+          await dashboard(
+            simpleOwner,
+            "nueces-delitte",
+            "2026-11-23",
+            "2026-11-23",
+          )
+        ).spent,
+      ).toBe(before.spent + 29000n);
+      await saveEmployee(simpleOwner, "nueces-delitte", {
+        id: employee.id,
+        name: employee.name,
+        active: false,
+      });
+      await expect(
+        saveLaborEntry(simpleOwner, "nueces-delitte", base),
+      ).rejects.toThrow("empleado activo");
+    });
+  },
+);
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "reporte semanal por dueño del dinero",
+  () => {
+    afterAll(async () => {
+      const { database } = await import("@/shared/db/client");
+      await database().$disconnect();
+    });
+    it("clasifica por fondos, respeta límites locales y permisos e incluye solo mano de obra pagada", async () => {
+      const { weeklyReport } = await import("@/modules/reports/service");
+      const { saveOrder, transitionOrder } =
+        await import("@/modules/orders/service");
+      const { recordPayment, reversePayment } =
+        await import("@/modules/payments/service");
+      const { saveExpense } = await import("@/modules/expenses/service");
+      const { saveLauraMembership } = await import("@/modules/funds/service");
+      const { saveEmployee, saveLaborEntry, payLabor } =
+        await import("@/modules/labor/service");
+      await saveLauraMembership(simpleOwner, "nueces-delitte", lauraMember);
+      const order = await saveOrder(simpleOwner, "nueces-delitte", {
+        customer_id: "30000000-0000-4000-8000-000000000003",
+        discount: "0",
+        shipping: "0",
+        items: [
+          {
+            product_id: "40000000-0000-4000-8000-000000000003",
+            quantity: "1",
+            price: "1000",
+          },
+        ],
+      });
+      await transitionOrder(
+        simpleOwner,
+        "nueces-delitte",
+        order.id,
+        "CONFIRMED",
+      );
+      const pay = (
+        actor: string,
+        amount: string,
+        fund_location: string,
+        paid_at: string,
+        key: number,
+      ) =>
+        recordPayment(actor, "nueces-delitte", {
+          order_id: order.id,
+          amount,
+          fund_location,
+          paid_at,
+          idempotency_key: `b0000000-0000-4000-8000-${String(key).padStart(12, "0")}`,
+        });
+      await pay(simpleOwner, "100", "OWNER_BANK", "2030-01-07T00:00", 1);
+      await pay(laura, "50", "OWNER_CASH", "2030-01-08T12:00", 2);
+      await pay(simpleOwner, "30", "LAURA_BANK", "2030-01-13T23:59", 3);
+      const reversed = await pay(
+        simpleOwner,
+        "20",
+        "LAURA_CASH",
+        "2030-01-09T12:00",
+        4,
+      );
+      await reversePayment(
+        simpleOwner,
+        "nueces-delitte",
+        reversed.id,
+        "Duplicado",
+      );
+      await pay(simpleOwner, "10", "OWNER_CASH", "2030-01-14T00:00", 5);
+      await pay(simpleOwner, "10", "OWNER_CASH", "2030-01-06T23:59", 6);
+      await saveExpense(laura, "nueces-delitte", {
+        concept: "Compra pagada con dinero del dueño",
+        category: "Materia prima",
+        amount: "25",
+        responsible: "Laura",
+        fund_location: "OWNER_BANK",
+        spent_at: "2030-01-07T12:00",
+      });
+      await saveExpense(simpleOwner, "nueces-delitte", {
+        concept: "Entrega pagada con dinero de Laura",
+        category: "Transporte y logística",
+        amount: "10",
+        responsible: "Dueño",
+        fund_location: "LAURA_CASH",
+        spent_at: "2030-01-13T12:00",
+      });
+      await saveExpense(simpleOwner, "nueces-delitte", {
+        concept: "Excluido",
+        category: "Otros",
+        amount: "99",
+        responsible: "Dueño",
+        fund_location: "LAURA_BANK",
+        spent_at: "2030-01-10T12:00",
+        active: false,
+      });
+      await scoped(simpleOwner, simpleCompany, () =>
+        query(
+          "UPDATE expense SET spent_at='2030-01-09T18:00:00Z' WHERE concept IN ('Crédito anterior','Efectivo de Laura capturado por el dueño')",
+        ),
+      );
+      const employee = await saveEmployee(simpleOwner, "nueces-delitte", {
+        name: "Empleado reporte semanal",
+      });
+      const work = await saveLaborEntry(simpleOwner, "nueces-delitte", {
+        employee_id: employee.id,
+        worked_on: "2030-01-07",
+        product: "Nuez garapiñada",
+        kilos: "2",
+        rate: "40",
+      });
+      const report = await weeklyReport(
+        simpleOwner,
+        "nueces-delitte",
+        "2030-01-09",
+      );
+      expect(report.week.start).toBe("2030-01-07");
+      expect(report.total).toMatchObject({
+        sales: 18000n,
+        expenses: 3700n,
+        profit: 14300n,
+        salesCount: 3,
+      });
+      expect(report.owners.find((row) => row.key === "owner")).toMatchObject({
+        sales: 15000n,
+        expenses: 2500n,
+        profit: 12500n,
+      });
+      expect(report.owners.find((row) => row.key === "laura")).toMatchObject({
+        sales: 3000n,
+        expenses: 1100n,
+        profit: 1900n,
+      });
+      expect(
+        report.owners.find((row) => row.key === "unclassified")?.expenses,
+      ).toBe(100n);
+      expect(report.categories.some((row) => row.key === "Mano de obra")).toBe(
+        false,
+      );
+      const lauraFunds = await weeklyReport(
+        simpleOwner,
+        "nueces-delitte",
+        "2030-01-09",
+        "laura",
+      );
+      expect(lauraFunds.total.profit).toBe(1900n);
+      const limited = await weeklyReport(laura, "nueces-delitte", "2030-01-09");
+      expect(limited.total).toMatchObject({ sales: 5000n, expenses: 2500n });
+      expect(limited.owners.find((row) => row.key === "owner")?.sales).toBe(
+        5000n,
+      );
+      expect(
+        (await weeklyReport(ids.owner, "otra", "2030-01-09")).total.sales,
+      ).toBe(0n);
+      await expect(
+        weeklyReport(ids.outsider, "nueces-delitte", "2030-01-09"),
+      ).rejects.toThrow();
+      await payLabor(simpleOwner, "nueces-delitte", {
+        employee_id: employee.id,
+        start: "2030-01-07",
+        end: "2030-01-13",
+        entry_ids: [work.id],
+        expected_total: "80",
+        idempotency_key: "b0000000-0000-4000-8000-000000000020",
+        spent_at: "2030-01-11T12:00",
+        responsible: "Dueño",
+        fund_location: "LAURA_CASH",
+      });
+      const withLabor = await weeklyReport(
+        simpleOwner,
+        "nueces-delitte",
+        "2030-01-09",
+      );
+      expect(withLabor.total).toMatchObject({
+        sales: 18000n,
+        expenses: 11700n,
+        profit: 6300n,
+      });
+      expect(
+        withLabor.categories.find((row) => row.key === "Mano de obra")
+          ?.expenses,
+      ).toBe(8000n);
+      expect(withLabor.owners.find((row) => row.key === "laura")?.profit).toBe(
+        -6100n,
+      );
+    });
+  },
+);

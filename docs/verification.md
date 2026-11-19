@@ -38,3 +38,11 @@ El servicio Auth simulado sólo se inicia desde `scripts/test-e2e.ts`; ninguna r
 ## Riesgos operativos conocidos
 
 La credencial runtime es una frontera de confianza del servidor; mantenerla restringida y privada. Vigilar tamaño del pool y tiempos de las políticas con datos reales. El selector de productos carga el catálogo completo y debe evolucionar a búsqueda remota para catálogos grandes. El controlador pg 8 emite una advertencia de deprecación por consultas internas de Prisma; las suites pasan y las versiones están fijadas. Revisar compatibilidad del adaptador antes de actualizar a pg 9 o Prisma 8.
+
+## Preparación de pruebas reales — 18 de noviembre de 2026
+
+- Las doce migraciones del repositorio están aplicadas en `erp_sarabia`. Se compararon los SHA-256 de cada archivo con `_prisma_migrations`; coinciden todos. Se aplicó la pendiente `202611180001_labor` y se verificaron sus tres tablas.
+- Se prepararon Miguel (`miguel@delit.com`, OWNER) y Laura (`laura@delit.com`, ADMIN) como usuarios confirmados de Supabase Auth con contraseña y sin invitaciones. Conservan los identificadores de los perfiles anteriores y sus membresías. Laura quedó vinculada en la configuración financiera.
+- TypeScript y ESLint pasan. Las pruebas locales pasan con 69 casos; PostgreSQL nativo pasa con 46 y verifica las doce migraciones en una base vacía y la restauración de 58 eventos de auditoría.
+- El recorrido Chromium con Auth simulado pasa e incluye mano de obra y reportes. La compilación de producción con la configuración real de Supabase también pasa.
+- Se comprobó en Chromium el inicio de sesión de ambas cuentas contra Supabase real, la selección de Nueces Delitte y la carga de Resumen, Gastos, Mano de obra, Corte semanal y Configuración. Todas las páginas respondieron correctamente y no hubo errores del cliente. La prueba sólo consultó los módulos; no creó operaciones de negocio.

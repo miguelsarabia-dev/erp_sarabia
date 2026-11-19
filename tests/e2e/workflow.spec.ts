@@ -253,6 +253,99 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     firstExpensePage.searchParams.get("user"),
   );
   expect(new URL(owner.url()).searchParams.get("fund")).toBe("OWNER_BANK");
+  await owner.getByRole("link", { name: "Reportes", exact: true }).click();
+  await expect(
+    owner.getByRole("heading", { name: "Reportes", exact: true }),
+  ).toBeVisible();
+  await owner
+    .getByRole("group", { name: "Submenú de reportes" })
+    .getByRole("link", { name: "Corte semanal", exact: true })
+    .click();
+  await expect(
+    owner.getByRole("heading", { name: "Corte semanal", exact: true }),
+  ).toBeVisible();
+  const reportMetric = (label: string) =>
+    owner
+      .locator(".metric")
+      .filter({ has: owner.getByText(label, { exact: true }) });
+  await expect(
+    reportMetric("Ventas cobradas").getByText("$60.00", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    reportMetric("Gastos").getByText("$17.34", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    reportMetric("Utilidad del corte").getByText("$42.66", { exact: true }),
+  ).toBeVisible();
+  const byOwner = owner
+    .locator("section.panel")
+    .filter({
+      has: owner.getByRole("heading", {
+        name: "Desglose por dueño del dinero",
+        exact: true,
+      }),
+    });
+  await expect(
+    byOwner
+      .getByRole("row")
+      .filter({
+        has: owner.getByRole("rowheader", { name: "Dueño", exact: true }),
+      }),
+  ).toHaveText(/Dueño\s*\$26\.00\s*\$5\.00\s*\$21\.00/);
+  await expect(
+    byOwner
+      .getByRole("row")
+      .filter({
+        has: owner.getByRole("rowheader", { name: "Laura", exact: true }),
+      }),
+  ).toHaveText(/Laura\s*\$34\.00\s*\$12\.34\s*\$21\.66/);
+  await owner
+    .getByLabel("Dueño del dinero", { exact: true })
+    .selectOption("laura");
+  await owner.getByRole("button", { name: "Consultar corte" }).click();
+  await expect(
+    reportMetric("Utilidad del corte").getByText("$21.66", { exact: true }),
+  ).toBeVisible();
+  await owner.getByRole("link", { name: "← Semana anterior" }).click();
+  await expect(
+    owner.getByLabel("Dueño del dinero", { exact: true }),
+  ).toHaveValue("laura");
+  await expect(
+    owner.getByText(
+      "No hay cobros ni gastos para esta semana y el dueño del dinero seleccionado.",
+    ),
+  ).toBeVisible();
+  await owner.getByRole("link", { name: "Semana actual", exact: true }).click();
+  await owner
+    .getByLabel("Dueño del dinero", { exact: true })
+    .selectOption("all");
+  await owner.getByRole("button", { name: "Consultar corte" }).click();
+  await expect(
+    reportMetric("Utilidad del corte").getByText("$42.66", { exact: true }),
+  ).toBeVisible();
+  await owner.screenshot({
+    path: "test-results/weekly-report-desktop.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await owner.screenshot({
+    path: "test-results/weekly-report-mobile.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 1280, height: 900 });
+  await sales.goto("/nueces-delitte/reportes/corte-semanal");
+  await expect(sales.getByText(/Vista limitada: solo incluye/)).toBeVisible();
+  await expect(
+    sales
+      .locator(".metric")
+      .filter({ has: sales.getByText("Gastos", { exact: true }) })
+      .getByText("$5.00", { exact: true }),
+  ).toBeVisible();
   await salesContext.close();
   await page.getByLabel("Nombre", { exact: true }).fill("Otra empresa");
   await page.getByLabel("Identificador de URL").fill("otra-empresa");
@@ -310,5 +403,144 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await owner.getByText("Cancelar pedido", { exact: true }).click();
   await owner.getByRole("button", { name: "Sí, cancelar pedido" }).click();
   await expect(owner.getByText("Cancelado", { exact: true })).toBeVisible();
+  await owner.getByRole("link", { name: "Mano de obra", exact: true }).click();
+  const employees = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", { name: "Empleados", exact: true }),
+  });
+  await employees
+    .locator("summary")
+    .filter({ hasText: "Agregar empleado" })
+    .click();
+  await employees.getByLabel("Nombre del empleado").fill("Ana producción");
+  await employees
+    .getByRole("button", { name: "Agregar empleado", exact: true })
+    .click();
+  await expect(
+    employees.locator("summary").filter({ hasText: "Ana producción" }),
+  ).toBeVisible();
+  await owner.goto(
+    "/nueces-delitte/mano-de-obra?start=2026-11-16&end=2026-11-22",
+  );
+  const production = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", {
+      name: "Registrar mano de obra",
+      exact: true,
+    }),
+  });
+  await production
+    .getByLabel("Empleado", { exact: true })
+    .selectOption({ label: "Ana producción" });
+  await production.getByLabel("Fecha de trabajo").fill("2026-11-18");
+  await production.getByLabel("Kilos elaborados").fill("5");
+  await expect(production.getByLabel("Pago por kilo (MXN)")).toHaveValue(
+    "40.00",
+  );
+  await expect(production.getByLabel("Total de mano de obra")).toHaveText(
+    "$200.00",
+  );
+  await production
+    .getByRole("button", { name: "Registrar trabajo", exact: true })
+    .click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Pendiente de pago" })
+      .getByText("$200.00", { exact: true }),
+  ).toBeVisible();
+  await production
+    .getByLabel("Empleado", { exact: true })
+    .selectOption({ label: "Ana producción" });
+  await production.getByLabel("Fecha de trabajo").fill("2026-11-18");
+  await production
+    .getByLabel("Producto elaborado")
+    .selectOption("Nuez con chocolate");
+  await production.getByLabel("Kilos elaborados").fill("1.25");
+  await production
+    .getByRole("button", { name: "Registrar trabajo", exact: true })
+    .click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Pendiente de pago" })
+      .getByText("$250.00", { exact: true }),
+  ).toBeVisible();
+  await owner.getByLabel("Agrupar reporte").selectOption("week");
+  await owner.getByRole("button", { name: "Ver corte", exact: true }).click();
+  await expect(
+    owner.getByRole("heading", {
+      name: "Reporte por semana · lunes a domingo",
+    }),
+  ).toBeVisible();
+  await owner.screenshot({
+    path: "test-results/labor-desktop.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await owner.screenshot({
+    path: "test-results/labor-mobile.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 1280, height: 900 });
+  const cut = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", {
+      name: "Corte por empleado",
+      exact: true,
+    }),
+  });
+  await cut.locator("summary").click();
+  await cut.getByLabel("Responsable del pago").selectOption("Dueño");
+  await cut.getByLabel("Origen del dinero").selectOption("OWNER_CASH");
+  await cut.getByRole("button", { name: "Registrar pago y gasto" }).click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Pendiente de pago" })
+      .getByText("$0.00", { exact: true }),
+  ).toBeVisible();
+  await owner.getByRole("link", { name: "Gastos", exact: true }).click();
+  const laborExpense = owner.locator("details").filter({
+    has: owner.getByRole("heading", {
+      name: "Mano de obra · Ana producción · 2026-11-16 al 2026-11-22",
+      exact: true,
+    }),
+  });
+  await expect(
+    laborExpense.getByText("$250.00", { exact: true }),
+  ).toBeVisible();
+  await laborExpense.locator("summary").click();
+  await laborExpense
+    .getByRole("link", { name: "Ver corte o anular para corregir" })
+    .click();
+  const payrollPayments = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", {
+      name: "Pagos de mano de obra",
+      exact: true,
+    }),
+  });
+  await payrollPayments.locator("summary").click();
+  await payrollPayments
+    .getByLabel("Motivo de anulación")
+    .fill("Corregir captura");
+  await payrollPayments
+    .getByRole("button", { name: "Anular corte y gasto" })
+    .click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Pendiente de pago" })
+      .getByText("$250.00", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    payrollPayments.getByRole("heading", { name: "Ana producción · Anulado" }),
+  ).toBeVisible();
+  await owner.goto("/otra-empresa/mano-de-obra");
+  await expect(owner.getByText("Ana producción", { exact: true })).toHaveCount(
+    0,
+  );
   await context.close();
 });

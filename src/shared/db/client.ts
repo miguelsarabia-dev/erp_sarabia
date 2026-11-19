@@ -22,7 +22,11 @@ export function database() {
   if (
     process.env.NODE_ENV === "development" &&
     globalDb.erpDb &&
-    (!globalDb.erpDb.paymentMethod || !globalDb.erpDb.financialAccount)
+    (!globalDb.erpDb.paymentMethod ||
+      !globalDb.erpDb.financialAccount ||
+      !globalDb.erpDb.employee ||
+      !globalDb.erpDb.laborEntry ||
+      !globalDb.erpDb.laborPayment)
   ) {
     void globalDb.erpDb.$disconnect();
     globalDb.erpDb = undefined;

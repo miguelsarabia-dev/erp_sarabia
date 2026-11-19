@@ -50,7 +50,7 @@ export default async function Login({
           <p className="subtitle">
             {local
               ? "Ingresa con tu usuario de pruebas."
-              : "Usa el correo con el que recibiste tu invitación."}
+              : "Ingresa con tu correo y contraseña."}
           </p>
           <div className="mt-6">
             <Notice message={message} />

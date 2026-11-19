@@ -70,3 +70,9 @@ Supervisar errores de acciones, fallos de Auth/SMTP, tiempos de consulta, conexi
 Aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL` y despliega la aplicación con el cliente Prisma regenerado. Coordina ambos pasos porque la migración `202611140001_simple_finance` exige la nueva clasificación en las altas de Nueces Delitte. Después, el dueño puede vincular a Laura desde **Configuración** para clasificar sus movimientos históricos.
 
 En las otras empresas, el dueño puede cargar las siete cuentas iniciales desde **Cuentas**.
+
+### Cuentas principales para pruebas
+
+Con las migraciones aplicadas y la empresa `nueces-delitte` existente, ejecuta `npm run user:delitte` con la conexión administrativa y la clave secreta de Supabase configuradas. El comando prepara Miguel (`miguel@delit.com`, OWNER) y Laura (`laura@delit.com`, ADMIN), conserva los identificadores de sus perfiles locales anteriores y vincula la membresía de Laura en la configuración financiera. Crea usuarios confirmados con contraseña, sin enviar correos. Las contraseñas se generan y muestran al ejecutar; `MIGUEL_PASSWORD` y `LAURA_PASSWORD` permiten elegirlas. Repetir el comando cambia ambas contraseñas.
+
+Configura `AUTH_MODE=supabase` en el servidor de la aplicación, incluido el entorno de desarrollo cuando vayas a usar estas cuentas. No necesita `.local-auth.json`. El modo local y la demo siguen disponibles por separado.
