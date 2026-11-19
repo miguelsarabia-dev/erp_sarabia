@@ -122,7 +122,7 @@ export async function resendOwnerInvitation(actor: string, companyId: string) {
         where: { company_id: companyId, role: "OWNER", accepted_at: null },
         orderBy: { created_at: "desc" },
       }),
-      "No hay invitación de dueño pendiente.",
+      "No hay invitación de Miguel pendiente.",
     );
     await tx.invitation.update({
       where: { id: existing.id },
@@ -212,7 +212,7 @@ export async function inviteMember(
     .object({ email: z.email().transform((v) => v.toLowerCase()), role })
     .parse(input);
   if (data.role === "OWNER")
-    throw new DomainError("El dueño inicial se asigna desde la plataforma.");
+    throw new DomainError("El usuario principal se asigna desde la plataforma.");
   const token = randomBytes(32).toString("base64url");
   await companyTransaction(actor, slug, "members.write", async (tx, ctx) => {
     await tx.invitation.updateMany({
@@ -265,7 +265,7 @@ export function updateMember(actor: string, slug: string, input: unknown) {
       await tx.membership.findFirst({ where: { id: data.id } }),
     );
     if (member.role === "OWNER" || data.role === "OWNER")
-      throw new DomainError("No se puede modificar al dueño en el MVP.");
+      throw new DomainError("No se puede modificar a Miguel en el MVP.");
     if (member.user_id === actor)
       throw new DomainError("No puedes cambiar tu propia membresía.");
     const record = await tx.membership.update({

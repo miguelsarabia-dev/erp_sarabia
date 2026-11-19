@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 const destinations = [
-  "Banco de Dueño",
-  "Efectivo de Dueño",
+  "Banco de Miguel",
+  "Efectivo de Miguel",
   "Banco de Laura",
   "Efectivo de Laura",
 ];
@@ -17,7 +17,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await page.getByLabel("Contraseña", { exact: true }).fill("test-password");
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
   await page.getByRole("link", { name: "Administrar plataforma" }).click();
-  await page.getByLabel("Correo del dueño").fill("owner@example.test");
+  await page.getByLabel("Correo de Miguel").fill("owner@example.test");
   await page.getByRole("button", { name: "Crear empresa e invitar" }).click();
   await expect(
     page.getByText("nueces-delitte · America/Chihuahua"),
@@ -187,7 +187,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   ).toBeVisible();
   await expect(sales.getByText("$100.00", { exact: true })).toBeVisible();
   await expect(
-    sales.getByRole("cell", { name: "Banco de Dueño", exact: true }),
+    sales.getByRole("cell", { name: "Banco de Miguel", exact: true }),
   ).toHaveCount(0);
   await sales.getByRole("link", { name: "Pagos", exact: true }).click();
   await expect(
@@ -204,7 +204,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await sales.getByLabel("Importe (MXN)", { exact: true }).fill("5.00");
   await sales
     .getByLabel("Origen del dinero", { exact: true })
-    .selectOption({ label: "Banco de Dueño" });
+    .selectOption({ label: "Banco de Miguel" });
   await sales
     .getByRole("button", { name: "Registrar gasto", exact: true })
     .click();
@@ -212,7 +212,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     sales.getByRole("heading", { name: "Gasto Laura", exact: true }),
   ).toBeVisible();
   await expect(
-    sales.getByText(/Responsable: Laura · Origen: Banco de Dueño/),
+    sales.getByText(/Responsable: Laura · Origen: Banco de Miguel/),
   ).toBeVisible();
   await sales
     .getByLabel("Filtrar por origen")
@@ -230,7 +230,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     .selectOption({ label: "sales@example.test" });
   await owner
     .getByLabel("Filtrar por origen")
-    .selectOption({ label: "Banco de Dueño" });
+    .selectOption({ label: "Banco de Miguel" });
   await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
   await expect(
     owner.getByRole("heading", { name: "Gasto Laura" }),
@@ -281,7 +281,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     .locator("section.panel")
     .filter({
       has: owner.getByRole("heading", {
-        name: "Desglose por dueño del dinero",
+        name: "Desglose por titular del dinero",
         exact: true,
       }),
     });
@@ -289,9 +289,9 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     byOwner
       .getByRole("row")
       .filter({
-        has: owner.getByRole("rowheader", { name: "Dueño", exact: true }),
+        has: owner.getByRole("rowheader", { name: "Miguel", exact: true }),
       }),
-  ).toHaveText(/Dueño\s*\$26\.00\s*\$5\.00\s*\$21\.00/);
+  ).toHaveText(/Miguel\s*\$26\.00\s*\$5\.00\s*\$21\.00/);
   await expect(
     byOwner
       .getByRole("row")
@@ -300,7 +300,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
       }),
   ).toHaveText(/Laura\s*\$34\.00\s*\$12\.34\s*\$21\.66/);
   await owner
-    .getByLabel("Dueño del dinero", { exact: true })
+    .getByLabel("Titular del dinero", { exact: true })
     .selectOption("laura");
   await owner.getByRole("button", { name: "Consultar corte" }).click();
   await expect(
@@ -308,16 +308,16 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   ).toBeVisible();
   await owner.getByRole("link", { name: "← Semana anterior" }).click();
   await expect(
-    owner.getByLabel("Dueño del dinero", { exact: true }),
+    owner.getByLabel("Titular del dinero", { exact: true }),
   ).toHaveValue("laura");
   await expect(
     owner.getByText(
-      "No hay cobros ni gastos para esta semana y el dueño del dinero seleccionado.",
+      "No hay cobros ni gastos para esta semana y el titular del dinero seleccionado.",
     ),
   ).toBeVisible();
   await owner.getByRole("link", { name: "Semana actual", exact: true }).click();
   await owner
-    .getByLabel("Dueño del dinero", { exact: true })
+    .getByLabel("Titular del dinero", { exact: true })
     .selectOption("all");
   await owner.getByRole("button", { name: "Consultar corte" }).click();
   await expect(
@@ -349,7 +349,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await salesContext.close();
   await page.getByLabel("Nombre", { exact: true }).fill("Otra empresa");
   await page.getByLabel("Identificador de URL").fill("otra-empresa");
-  await page.getByLabel("Correo del dueño").fill("owner@example.test");
+  await page.getByLabel("Correo de Miguel").fill("owner@example.test");
   await page.getByRole("button", { name: "Crear empresa e invitar" }).click();
   await expect(
     page.getByText("otra-empresa · America/Chihuahua"),
@@ -375,10 +375,10 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await owner.getByRole("link", { name: "Pagos", exact: true }).click();
   await owner
     .getByLabel("Filtrar por destino")
-    .selectOption({ label: "Banco de Dueño" });
+    .selectOption({ label: "Banco de Miguel" });
   await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
   await expect(
-    owner.getByText("Destino: Banco de Dueño", { exact: false }),
+    owner.getByText("Destino: Banco de Miguel", { exact: false }),
   ).toBeVisible();
   await expect(
     owner.getByText("Destino: Efectivo de Laura", { exact: false }),
@@ -493,7 +493,7 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     }),
   });
   await cut.locator("summary").click();
-  await cut.getByLabel("Responsable del pago").selectOption("Dueño");
+  await cut.getByLabel("Responsable del pago").selectOption("Miguel");
   await cut.getByLabel("Origen del dinero").selectOption("OWNER_CASH");
   await cut.getByRole("button", { name: "Registrar pago y gasto" }).click();
   await expect(

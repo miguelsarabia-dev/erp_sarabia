@@ -14,9 +14,9 @@ npm ci
 npm run demo
 ```
 
-Abre [la demo local](http://127.0.0.1:3100/login) e inicia sesión con `dueno@delitte.test` y la contraseña `delitte-demo`. Puedes usar la misma contraseña con `laura@delitte.test` (Ventas), `finanzas@delitte.test` (Finanzas) o `consulta@delitte.test` (Consulta) para revisar los permisos.
+Abre [la demo local](http://127.0.0.1:3100/login) e inicia sesión con `miguel@delit.com` y la contraseña `delitte-demo`. Puedes usar la misma contraseña con `laura@delit.com` (Ventas), `finanzas@delitte.test` (Finanzas) o `consulta@delitte.test` (Consulta) para revisar los permisos.
 
-**Nueces Delitte · Demo** incluye clientes y productos activos e inactivos, pedidos en distintos estados de entrega y cobro, abonos, un reverso, gastos y miembros. **Tienda Vértice · Demo** muestra cuentas bancarias y de efectivo, métodos de pago y movimientos de tarjeta de crédito. Entra como dueño para abrir ambas empresas y la administración de plataforma.
+**Nueces Delitte · Demo** incluye clientes y productos activos e inactivos, pedidos en distintos estados de entrega y cobro, abonos, un reverso, gastos y miembros. **Tienda Vértice · Demo** muestra cuentas bancarias y de efectivo, métodos de pago y movimientos de tarjeta de crédito. Entra como Miguel para abrir ambas empresas y la administración de plataforma.
 
 La demo usa su propia base de datos PostgreSQL temporal y cuentas locales. Puedes crear o editar registros durante la sesión. Al cerrar con `Ctrl+C`, se descartan los cambios y el siguiente inicio carga los ejemplos de nuevo. Si tienes `npm run dev` abierto en este proyecto, ciérralo antes de arrancar la demo.
 
@@ -96,10 +96,10 @@ Consulta [arquitectura y reglas](docs/architecture.md), [despliegue y recuperaci
 
 ## Alcance
 
-**Reportes → Corte semanal** consulta semanas de lunes a domingo en la zona horaria de la empresa. Presenta ventas cobradas, gastos activos y utilidad del corte (cobros menos gastos), con desglose por dueño del dinero, banco/efectivo, categoría de gasto y día. La atribución usa destino de cobros y origen de gastos, independientemente del capturista o responsable. Los movimientos históricos sin clasificación forman parte del general; los cobros revertidos y gastos inactivos quedan excluidos. El reporte respeta los mismos permisos de lectura que Gastos y Pagos y muestra una indicación cuando la vista se limita a registros propios. Esta consulta no requiere tablas nuevas.
+**Reportes → Corte semanal** consulta semanas de lunes a domingo en la zona horaria de la empresa. Presenta ventas cobradas, gastos activos y utilidad del corte (cobros menos gastos), con desglose por titular del dinero, banco/efectivo, categoría de gasto y día. La atribución usa destino de cobros y origen de gastos, independientemente del capturista o responsable. Los movimientos históricos sin clasificación forman parte del general; los cobros revertidos y gastos inactivos quedan excluidos. El reporte respeta los mismos permisos de lectura que Gastos y Pagos y muestra una indicación cuando la vista se limita a registros propios. Esta consulta no requiere tablas nuevas.
 
 En **Mano de obra** se administran empleados sin cuenta de acceso y sus trabajos de nuez garapiñada o nuez con chocolate. Cada registro conserva fecha, kilos (hasta tres decimales), tarifa e importe calculado en centavos. Ambos productos proponen $40/kg; cambiar una tarifa no modifica trabajos anteriores. Los cortes permiten elegir fechas y empleado, con agrupación diaria o semanal de lunes a domingo.
 
-**Registrar pago y gasto** liquida los trabajos pendientes del empleado en el periodo y crea un único gasto de categoría Mano de obra, con la fecha real de pago y el origen del dinero seleccionado. Los trabajos pagados y su gasto quedan protegidos. Para corregirlos, anula el corte con un motivo: el gasto queda inactivo y los trabajos vuelven a pendientes. El dueño consulta toda la empresa; los demás usuarios consultan sus propios trabajos y pagos, siguiendo el acceso de Gastos. La migración `202611180001_labor` se aplica con el procedimiento habitual de despliegue.
+**Registrar pago y gasto** liquida los trabajos pendientes del empleado en el periodo y crea un único gasto de categoría Mano de obra, con la fecha real de pago y el origen del dinero seleccionado. Los trabajos pagados y su gasto quedan protegidos. Para corregirlos, anula el corte con un motivo: el gasto queda inactivo y los trabajos vuelven a pendientes. Miguel consulta toda la empresa; los demás usuarios consultan sus propios trabajos y pagos, siguiendo el acceso de Gastos. La migración `202611180001_labor` se aplica con el procedimiento habitual de despliegue.
 
 MXN, descuento fijo por pedido y envío, cantidades enteras o de hasta tres decimales, cobros manuales sin sobrepagos y reversos para corregir errores. Ingresos se derivan de pagos no revertidos. Se excluyen inventario, CFDI, impuestos, reembolsos bancarios, crédito a favor, costos y margen.

@@ -67,9 +67,9 @@ Supervisar errores de acciones, fallos de Auth/SMTP, tiempos de consulta, conexi
 
 ### Activar el registro simplificado de Nueces Delitte
 
-Aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL` y despliega la aplicación con el cliente Prisma regenerado. Coordina ambos pasos porque la migración `202611140001_simple_finance` exige la nueva clasificación en las altas de Nueces Delitte. Después, el dueño puede vincular a Laura desde **Configuración** para clasificar sus movimientos históricos.
+Aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL` y despliega la aplicación con el cliente Prisma regenerado. Coordina ambos pasos porque la migración `202611140001_simple_finance` exige la nueva clasificación en las altas de Nueces Delitte. Después, Miguel puede vincular a Laura desde **Configuración** para clasificar sus movimientos históricos.
 
-En las otras empresas, el dueño puede cargar las siete cuentas iniciales desde **Cuentas**.
+En las otras empresas, Miguel puede cargar las siete cuentas iniciales desde **Cuentas**.
 
 ### Cuentas principales para pruebas
 

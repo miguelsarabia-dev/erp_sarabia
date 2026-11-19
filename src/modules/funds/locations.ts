@@ -1,8 +1,8 @@
 import type { FundLocation } from "@/generated/prisma/client";
 
 export const fundLocations = {
-  OWNER_BANK: "Banco de Dueño",
-  OWNER_CASH: "Efectivo de Dueño",
+  OWNER_BANK: "Banco de Miguel",
+  OWNER_CASH: "Efectivo de Miguel",
   LAURA_BANK: "Banco de Laura",
   LAURA_CASH: "Efectivo de Laura",
 } satisfies Record<FundLocation, string>;

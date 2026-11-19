@@ -18,7 +18,7 @@ export function can(role: Role, permission: Permission) {
   return grants[permission].includes(role);
 }
 export const roleNames: Record<Role, string> = {
-  OWNER: "Dueño",
+  OWNER: "Miguel",
   ADMIN: "Administrador",
   SALES: "Ventas",
   FINANCE: "Finanzas",

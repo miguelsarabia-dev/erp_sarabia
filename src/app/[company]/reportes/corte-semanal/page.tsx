@@ -57,7 +57,7 @@ export default async function WeeklyReport({
         }
       />
       {ctx.role !== "OWNER" ? (
-        <Notice message="Vista limitada: solo incluye los cobros y gastos registrados por ti. El dueño puede consultar el corte completo de la empresa." />
+        <Notice message="Vista limitada: solo incluye los cobros y gastos registrados por ti. Miguel puede consultar el corte completo de la empresa." />
       ) : null}
       <form className="toolbar">
         <Field
@@ -73,7 +73,7 @@ export default async function WeeklyReport({
             required
           />
         </Field>
-        <Field label="Dueño del dinero">
+        <Field label="Titular del dinero">
           <Select name="owner" defaultValue={data.filter}>
             {Object.entries(moneyOwners).map(([key, label]) => (
               <option key={key} value={key}>
@@ -141,14 +141,14 @@ export default async function WeeklyReport({
       {data.total.salesCount + data.total.expensesCount === 0 ? (
         <Panel title="Sin movimientos">
           <Empty>
-            No hay cobros ni gastos para esta semana y el dueño del dinero
+            No hay cobros ni gastos para esta semana y el titular del dinero
             seleccionado.
           </Empty>
         </Panel>
       ) : null}
-      <Panel title="Desglose por dueño del dinero">
+      <Panel title="Desglose por titular del dinero">
         <TotalsTable
-          label="Dueño del dinero"
+          label="Titular del dinero"
           rows={data.owners}
           total={data.total}
         />

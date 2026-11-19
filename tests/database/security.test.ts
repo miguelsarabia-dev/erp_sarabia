@@ -103,10 +103,10 @@ beforeAll(async () => {
       await scoped(simpleOwner, simpleCompany, () =>
         exec(`
         INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id,payment_type)
-          SELECT gen_random_uuid(),'${simpleCompany}',v.concept,'Otros',100,now(),'Dueño','${simpleOwner}',a.id,v.method
+          SELECT gen_random_uuid(),'${simpleCompany}',v.concept,'Otros',100,now(),'Miguel','${simpleOwner}',a.id,v.method
           FROM (VALUES ('Crédito anterior','historical-credit','Tarjeta de crédito'),
-                       ('Efectivo del dueño anterior','cash-user:${simpleCompany}:${simpleOwner}','Efectivo'),
-                       ('Efectivo de Laura capturado por el dueño','cash-user:${simpleCompany}:${laura}','Efectivo')) v(concept,code,method)
+                       ('Efectivo de Miguel anterior','cash-user:${simpleCompany}:${simpleOwner}','Efectivo'),
+                       ('Efectivo de Laura capturado por Miguel','cash-user:${simpleCompany}:${laura}','Efectivo')) v(concept,code,method)
           JOIN financial_account a ON a.code=v.code;
         INSERT INTO payment(id,company_id,order_id,amount_cents,method,paid_at,created_by,idempotency_key,account_id)
           SELECT gen_random_uuid(),'${simpleCompany}','${simpleOrder}',100,'Transferencia',now(),'${simpleOwner}','legacy',id
@@ -776,7 +776,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
 );
 
 describe("privacidad de movimientos y cuentas", () => {
-  it("permite seleccionar cuentas del dueño pero protege gastos y auditorías ajenos", async () => {
+  it("permite seleccionar cuentas de Miguel pero protege gastos y auditorías ajenos", async () => {
     const own = await scoped(ids.sales, ids.a, () =>
       query<{ id: string }>(
         "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Propio Laura','Otros',100,now(),'Laura',$2,$3) RETURNING id",
@@ -785,7 +785,7 @@ describe("privacidad de movimientos y cuentas", () => {
     );
     const other = await scoped(ids.owner, ids.a, () =>
       query<{ id: string }>(
-        "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Privado dueño','Otros',200,now(),'Dueño',$2,$3) RETURNING id",
+        "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id) VALUES(gen_random_uuid(),$1,'Privado Miguel','Otros',200,now(),'Miguel',$2,$3) RETURNING id",
         [ids.a, ids.owner, testCreditId],
       ),
     );
@@ -882,7 +882,7 @@ describe("migración de origen y destino en Nueces Delitte", () => {
         query(
           `
       INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,fund_location,account_id)
-      VALUES(gen_random_uuid(),$1,'Inválido','Otros',100,now(),'Dueño',$2,'OWNER_BANK',$3)
+      VALUES(gen_random_uuid(),$1,'Inválido','Otros',100,now(),'Miguel',$2,'OWNER_BANK',$3)
     `,
           [ids.a, ids.owner, cashAccountId],
         ),
@@ -964,7 +964,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       expect(
         ownerHistory.find(
           (expense) =>
-            expense.concept === "Efectivo de Laura capturado por el dueño",
+            expense.concept === "Efectivo de Laura capturado por Miguel",
         )?.origin,
       ).toBe("LAURA_CASH");
       const historicalCredit = ownerHistory.find(
@@ -1023,7 +1023,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         query(
           `
         INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,fund_location)
-        SELECT gen_random_uuid(),$1,'Gasto reciente','Otros',100,'2026-11-14'::timestamptz+n*interval '1 minute','Dueño',$2,
+        SELECT gen_random_uuid(),$1,'Gasto reciente','Otros',100,'2026-11-14'::timestamptz+n*interval '1 minute','Miguel',$2,
           CASE WHEN n <= 200 THEN 'LAURA_BANK'::"FundLocation" ELSE 'OWNER_CASH'::"FundLocation" END
         FROM generate_series(1,401) AS n
       `,
@@ -1448,7 +1448,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         expected_total: "250",
         idempotency_key: "a0000000-0000-4000-8000-000000000010",
         spent_at: "2026-11-23T12:00",
-        responsible: "Dueño",
+        responsible: "Miguel",
         fund_location: "OWNER_CASH",
       };
       const before = await dashboard(
@@ -1531,7 +1531,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
           category: "Mano de obra",
           amount: "1",
           spent_at: input.spent_at,
-          responsible: "Dueño",
+          responsible: "Miguel",
           fund_location: "OWNER_CASH",
         }),
       ).rejects.toThrow("pertenece a un corte");
@@ -1623,7 +1623,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
 );
 
 describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
-  "reporte semanal por dueño del dinero",
+  "reporte semanal por titular del dinero",
   () => {
     afterAll(async () => {
       const { database } = await import("@/shared/db/client");
@@ -1691,7 +1691,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
       await pay(simpleOwner, "10", "OWNER_CASH", "2030-01-14T00:00", 5);
       await pay(simpleOwner, "10", "OWNER_CASH", "2030-01-06T23:59", 6);
       await saveExpense(laura, "nueces-delitte", {
-        concept: "Compra pagada con dinero del dueño",
+        concept: "Compra pagada con dinero de Miguel",
         category: "Materia prima",
         amount: "25",
         responsible: "Laura",
@@ -1702,7 +1702,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         concept: "Entrega pagada con dinero de Laura",
         category: "Transporte y logística",
         amount: "10",
-        responsible: "Dueño",
+        responsible: "Miguel",
         fund_location: "LAURA_CASH",
         spent_at: "2030-01-13T12:00",
       });
@@ -1710,14 +1710,14 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         concept: "Excluido",
         category: "Otros",
         amount: "99",
-        responsible: "Dueño",
+        responsible: "Miguel",
         fund_location: "LAURA_BANK",
         spent_at: "2030-01-10T12:00",
         active: false,
       });
       await scoped(simpleOwner, simpleCompany, () =>
         query(
-          "UPDATE expense SET spent_at='2030-01-09T18:00:00Z' WHERE concept IN ('Crédito anterior','Efectivo de Laura capturado por el dueño')",
+          "UPDATE expense SET spent_at='2030-01-09T18:00:00Z' WHERE concept IN ('Crédito anterior','Efectivo de Laura capturado por Miguel')",
         ),
       );
       const employee = await saveEmployee(simpleOwner, "nueces-delitte", {
@@ -1784,7 +1784,7 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
         expected_total: "80",
         idempotency_key: "b0000000-0000-4000-8000-000000000020",
         spent_at: "2030-01-11T12:00",
-        responsible: "Dueño",
+        responsible: "Miguel",
         fund_location: "LAURA_CASH",
       });
       const withLabor = await weeklyReport(

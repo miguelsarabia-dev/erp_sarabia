@@ -24,23 +24,23 @@ Las funciones SECURITY DEFINER tienen un propósito acotado, `search_path` vací
 | Entidad             | Relación y protección                                                                                                                                     |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Perfil              | UUID de la identidad local o de Supabase Auth. Las membresías y operadores referencian el perfil; no hay FK directa a `auth.users` durante las pruebas locales.                                          |
-| Empresa y membresía | Membresía única por empresa/usuario; dueño protegido; estado activo consultado en cada operación.                                                         |
+| Empresa y membresía | Membresía única por empresa/usuario; Miguel protegido; estado activo consultado en cada operación.                                                         |
 | Invitación          | Correo normalizado, hash SHA-256 del token aleatorio, rol, vencimiento y aceptación única. No se devuelve el token en las listas.                         |
 | Cliente y producto  | Datos privados de empresa; desactivación conserva referencias históricas. SKU único por empresa.                                                          |
 | Pedido y detalle    | Cliente y productos de la misma empresa. Número secuencial por empresa. Detalles guardan nombre, unidad, precio y cantidad históricos.                    |
 | Pago y reverso      | Pago positivo ligado a pedido confirmado. Reverso único por pago; ambos conservan autor y fecha. Sin UPDATE/DELETE para runtime.                          |
 | Gasto y auditoría   | Importe, concepto, categoría y responsable. Correcciones auditadas; desactivar retira el gasto de los reportes. Auditoría sin UPDATE/DELETE para runtime. |
 
-Las claves y autores originales son inmutables. El dueño no puede eliminarse ni cambiarse desde el MVP. Administradores gestionan miembros no dueños y no pueden cambiar su propio acceso. Reactivar una membresía revocada requiere gestión explícita; una invitación no sobrescribe un rol existente.
+Las claves y autores originales son inmutables. Miguel no puede eliminarse ni cambiarse desde el MVP. Administradores gestionan miembros no titulares y no pueden cambiar su propio acceso. Reactivar una membresía revocada requiere gestión explícita; una invitación no sobrescribe un rol existente.
 
 ## Permisos
 
-| Acción                                 | Dueño | Admin | Ventas  | Finanzas | Consulta |
+| Acción                                 | Miguel | Admin | Ventas  | Finanzas | Consulta |
 | -------------------------------------- | ----- | ----- | ------- | -------- | -------- |
 | Leer información operativa y dashboard | Sí    | Sí    | Sí      | Sí       | Sí       |
 | Clientes, productos, pedidos           | Sí    | Sí    | Sí      | Lectura  | Lectura  |
 | Pagos, reversos y gastos               | Sí    | Propios | Propios | Propios | Lectura propia |
-| Miembros no dueños e invitaciones      | Sí    | Sí    | No      | No       | No       |
+| Miembros no titulares e invitaciones      | Sí    | Sí    | No      | No       | No       |
 | Nombre y zona horaria de empresa       | Sí    | No    | No      | No       | No       |
 
 ## Dinero, estados y fechas
@@ -64,11 +64,11 @@ Reembolsos reales, impuestos, saldo a favor, inventario, CFDI, costos y margen r
 
 ## Origen y destino en Nueces Delitte
 
-Los nuevos cobros y gastos de `nueces-delitte` guardan `fund_location`, con cuatro combinaciones de titular y medio. La clasificación de registros anteriores se obtiene de la cuenta vinculada y, para el historial de Laura, de la membresía que configura el dueño. Se conserva el método histórico. La consulta respeta la visibilidad por empresa y capturista antes de filtrar y paginar.
+Los nuevos cobros y gastos de `nueces-delitte` guardan `fund_location`, con cuatro combinaciones de titular y medio. La clasificación de registros anteriores se obtiene de la cuenta vinculada y, para el historial de Laura, de la membresía que configura Miguel. Se conserva el método histórico. La consulta respeta la visibilidad por empresa y capturista antes de filtrar y paginar.
 
 ## Cuentas bancarias y efectivo en otras empresas
 
-`financial_account` conserva las cuentas de débito y TDC del dueño sin asociarlas a una empresa. Se pueden seleccionar dentro de empresas donde su titular tenga membresía OWNER activa. Esta disponibilidad automática es la regla inicial; la configuración individual por empresa y la vista corporativa quedan pendientes. Las cajas de efectivo sí tienen `company_id`, con `holder_id` opcional para distinguir efectivo de empresa y personal. La migración crea cajas para empresas y membresías existentes; un trigger privado las crea para nuevas membresías.
+`financial_account` conserva las cuentas de débito y TDC de Miguel sin asociarlas a una empresa. Se pueden seleccionar dentro de empresas donde su titular tenga membresía OWNER activa. Esta disponibilidad automática es la regla inicial; la configuración individual por empresa y la vista corporativa quedan pendientes. Las cajas de efectivo sí tienen `company_id`, con `holder_id` opcional para distinguir efectivo de empresa y personal. La migración crea cajas para empresas y membresías existentes; un trigger privado las crea para nuevas membresías.
 
 Cada cobro y gasto nuevo requiere `account_id`. Los registros históricos quedan sin cuenta hasta una decisión explícita de conciliación y no forman parte de los saldos de cuentas. Los cobros sólo admiten efectivo o débito. Los gastos a TDC incrementan la deuda. `credit_card_payment` descuenta la cuenta de origen y la deuda de la tarjeta sin crear otro gasto. Puede anularse con motivo, conservando auditoría e identidad inmutable. Los pagos superiores a la deuda generan saldo a favor; no existe control de límite, corte o vencimiento de tarjetas.
 

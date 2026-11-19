@@ -1,6 +1,6 @@
 # Verificación del MVP — 24 de octubre de 2026
 
-Historia comprobada: un operador invita al dueño de una empresa; el dueño crea cliente, producto fraccionario y pedido; registra abonos y gastos; consulta resultados; invita a ventas; cambia de empresa; corrige un cobro y cancela el pedido.
+Historia comprobada: un operador invita a Miguel de una empresa; Miguel crea cliente, producto fraccionario y pedido; registra abonos y gastos; consulta resultados; invita a ventas; cambia de empresa; corrige un cobro y cancela el pedido.
 
 | Verificación local ejecutada | Resultado y evidencia                                                                                                                                                                               |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,3 +46,10 @@ La credencial runtime es una frontera de confianza del servidor; mantenerla rest
 - TypeScript y ESLint pasan. Las pruebas locales pasan con 69 casos; PostgreSQL nativo pasa con 46 y verifica las doce migraciones en una base vacía y la restauración de 58 eventos de auditoría.
 - El recorrido Chromium con Auth simulado pasa e incluye mano de obra y reportes. La compilación de producción con la configuración real de Supabase también pasa.
 - Se comprobó en Chromium el inicio de sesión de ambas cuentas contra Supabase real, la selección de Nueces Delitte y la carga de Resumen, Gastos, Mano de obra, Corte semanal y Configuración. Todas las páginas respondieron correctamente y no hubo errores del cliente. La prueba sólo consultó los módulos; no creó operaciones de negocio.
+
+## Inicio desde cero — 18 de noviembre de 2026
+
+Se vaciaron en Supabase los 2 clientes, 2 productos, 1 pedido con 2 partidas, 2 cobros y 2 gastos de Nueces Delitte. Se verificó que las tablas de esos módulos quedaron en cero. La limpieza conservó empresa, usuarios confirmados, membresías, configuración financiera, cuentas y migraciones; se guardó una copia local previa de los registros. La numeración de pedidos vuelve a empezar en 1 al calcularse desde los pedidos existentes.
+
+Los textos visibles usan Miguel y Laura. Las etiquetas de bancos, efectivo, responsables y rol principal muestran Miguel; los reportes usan «Titular del dinero». Los identificadores internos de permisos y fondos conservan sus valores para mantener la compatibilidad. TypeScript, ESLint, las 69 pruebas locales y el recorrido Chromium con base temporal pasan.
+La verificación adicional con Supabase real confirmó que ambos correos siguen iniciando sesión, que Gastos ofrece Miguel y Laura como responsables y que el corte semanal está vacío. El selector de empresas, Gastos, Corte semanal y Configuración no muestran la denominación anterior.

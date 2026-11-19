@@ -20,7 +20,7 @@ export const expensePaymentTypes = [
   "Transferencia",
 ] as const;
 
-export const expenseResponsibles = ["Dueño", "Laura"] as const;
+export const expenseResponsibles = ["Miguel", "Laura"] as const;
 
 export function isCatalogValue(
   value: string,

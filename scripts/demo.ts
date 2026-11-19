@@ -104,7 +104,7 @@ try {
   }
 
   console.log(`\nDemo local · ${appUrl}/login`);
-  console.log(`Dueño · ${demoOwnerEmail} · ${demoPassword}\n`);
+  console.log(`Miguel · ${demoOwnerEmail} · ${demoPassword}\n`);
   await run(
     "node_modules/next/dist/bin/next",
     "dev",

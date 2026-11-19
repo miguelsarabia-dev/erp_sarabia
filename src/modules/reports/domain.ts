@@ -10,7 +10,7 @@ const reportDate = z.iso
   );
 export const moneyOwners = {
   all: "General",
-  owner: "Dueño",
+  owner: "Miguel",
   laura: "Laura",
   unclassified: "Sin clasificar",
 } as const;

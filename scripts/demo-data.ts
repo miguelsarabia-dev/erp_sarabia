@@ -33,7 +33,7 @@ const delitte = "nueces-delitte";
 const tienda = "tienda-demo";
 const timezone = "America/Chihuahua";
 export const demoPassword = "delitte-demo";
-export const demoOwnerEmail = "dueno@delitte.test";
+export const demoOwnerEmail = "miguel@delit.com";
 
 type Product = Pick<
   Awaited<ReturnType<typeof saveProduct>>,
@@ -360,7 +360,7 @@ async function seedDelitte(owner: string, laura: string, finance: string) {
       category,
       amount,
       fund_location,
-      responsible: isLaura ? "Laura" : "Dueño",
+      responsible: isLaura ? "Laura" : "Miguel",
       spent_at: `${date}T10:30`,
       active,
     });
@@ -411,7 +411,7 @@ async function seedTienda(owner: string) {
     amount: "730.00",
     account_id: credit.id,
     spent_at: date,
-    responsible: "Dueño",
+    responsible: "Miguel",
   });
   await payCreditCard(owner, tienda, {
     source_account_id: bank.id,
@@ -439,8 +439,8 @@ async function seedTienda(owner: string) {
 
 export async function seedDemo(admin: Client, authFile: string) {
   const demoUsers: [string, string, Role][] = [
-    [demoOwnerEmail, "Mariana Ortega", "OWNER"],
-    ["laura@delitte.test", "Laura Méndez", "SALES"],
+    [demoOwnerEmail, "Miguel", "OWNER"],
+    ["laura@delit.com", "Laura Méndez", "SALES"],
     ["finanzas@delitte.test", "Diego Ruiz", "FINANCE"],
     ["consulta@delitte.test", "Lucía Acosta", "VIEWER"],
   ];

@@ -49,7 +49,7 @@ export default async function Accounts({
       />
       <Notice message={message} />
       {owner ? (
-        <Panel title="Catálogo del dueño">
+        <Panel title="Catálogo de Miguel">
           <div className="panel-body">
             <p className="text-sm mb-4">
               Tus cuentas iniciales incluyen BBVA, Nu, Scotiabank, Banco Azteca
@@ -89,7 +89,7 @@ export default async function Accounts({
                     </Field>
                     <Field
                       label="Responsable del efectivo"
-                      hint="Se utiliza al crear una caja de efectivo. Las cuentas bancarias y tarjetas pertenecen al dueño."
+                      hint="Se utiliza al crear una caja de efectivo. Las cuentas bancarias y tarjetas pertenecen a Miguel."
                     >
                       <Select name="holder_id" defaultValue="">
                         <option value="">Empresa</option>

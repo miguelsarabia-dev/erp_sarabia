@@ -60,7 +60,7 @@ export function saveLauraMembership(
       `;
       if (!members.length)
         throw new DomainError(
-          "Selecciona un usuario activo distinto del dueño.",
+          "Selecciona un usuario activo distinto de Miguel.",
         );
     }
     await tx.company.update({

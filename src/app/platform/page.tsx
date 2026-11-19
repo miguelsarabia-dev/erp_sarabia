@@ -26,7 +26,7 @@ export default async function Platform({
         <PageHeading
           eyebrow="Administración de plataforma"
           title="Empresas"
-          description="Crea una empresa e invita a su primer dueño."
+          description="Crea una empresa e invita a Miguel como responsable principal."
         />
       </div>
       <Notice message={message} />
@@ -52,7 +52,7 @@ export default async function Platform({
                   required
                 />
               </Field>
-              <Field label="Correo del dueño">
+              <Field label="Correo de Miguel">
                 <Input name="owner_email" type="email" required />
               </Field>
             </div>
@@ -76,7 +76,7 @@ export default async function Platform({
             </div>
             <form action={resendOwnerAction}>
               <input type="hidden" name="company_id" value={c.id} />
-              <Submit variant="outline">Reenviar invitación del dueño</Submit>
+              <Submit variant="outline">Reenviar invitación de Miguel</Submit>
             </form>
           </div>
         ))}

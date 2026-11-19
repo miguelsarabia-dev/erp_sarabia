@@ -195,7 +195,7 @@ export default async function Settings({
                     </p>
                   </div>
                   <span className="badge">
-                    {m.role === "OWNER" ? "Dueño" : "Miembro"}
+                    {m.role === "OWNER" ? "Miguel" : "Miembro"}
                   </span>
                 </summary>
                 <div className="editor-body">

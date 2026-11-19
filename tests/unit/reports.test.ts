@@ -7,7 +7,7 @@ import {
   type ReportMovement,
 } from "@/modules/reports/domain";
 
-describe("corte semanal por dueño del dinero", () => {
+describe("corte semanal por titular del dinero", () => {
   it("resuelve lunes a domingo, cruces de año y fechas inválidas", () => {
     const week = reportWeek("2027-01-01");
     expect(week.start).toBe("2026-12-28");
@@ -65,7 +65,7 @@ describe("corte semanal por dueño del dinero", () => {
       category: "Fuera del corte",
     },
   ];
-  it("conserva centavos y concilia el general con dueños, medios y días, incluyendo sin clasificar", () => {
+  it("conserva centavos y concilia el general con titulares, medios y días, incluyendo sin clasificar", () => {
     const cut = weeklyCut(movements, days);
     expect(cut.total).toEqual({
       sales: 30001n,
@@ -95,7 +95,7 @@ describe("corte semanal por dueño del dinero", () => {
       cut.categories.find((row) => row.key === "Mano de obra")?.expenses,
     ).toBe(5000n);
   });
-  it("filtra dueño y Laura por origen/destino y conserva las pérdidas", () => {
+  it("filtra Miguel y Laura por origen/destino y conserva las pérdidas", () => {
     const owner = weeklyCut(movements, days, "owner");
     expect(owner.total.profit).toBe(5001n);
     expect(owner.locations.map((row) => row.key)).toEqual([
