@@ -1,4 +1,29 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
+async function addExpenseConcept(
+  root: Locator,
+  name: string,
+  category: string,
+  unit: string,
+  line = 0,
+) {
+  await root
+    .getByRole("button", { name: "Agregar concepto al catálogo", exact: true })
+    .nth(line)
+    .click();
+  await root.getByLabel("Nombre del concepto", { exact: true }).fill(name);
+  await root
+    .getByLabel("Categoría del concepto", { exact: true })
+    .selectOption(category);
+  await root
+    .getByLabel("Unidad del concepto", { exact: true })
+    .selectOption(unit);
+  await root
+    .getByRole("button", { name: "Guardar concepto", exact: true })
+    .click();
+  await expect(
+    root.getByRole("region", { name: "Agregar concepto al catálogo" }),
+  ).toHaveCount(0);
+}
 const destinations = [
   "Banco de Miguel",
   "Efectivo de Miguel",
@@ -90,11 +115,18 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(owner.getByText("$100.00", { exact: true })).toBeVisible();
   await owner.getByRole("link", { name: "Gastos", exact: true }).click();
   await owner.getByText("Registrar un gasto", { exact: true }).click();
-  await owner.getByLabel("Concepto", { exact: true }).fill("Entrega local");
-  await owner
-    .getByLabel("Categoría", { exact: true })
-    .selectOption("Transporte y logística");
-  await owner.getByLabel("Importe (MXN)").fill("12.34");
+  const newOwnerExpense = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", { name: "Nuevo gasto", exact: true }),
+  });
+  await addExpenseConcept(
+    newOwnerExpense,
+    "Entrega local",
+    "Transporte y logística",
+    "pieza",
+  );
+  await newOwnerExpense
+    .getByLabel("Precio unitario 1 (MXN)", { exact: true })
+    .fill("12.34");
   await owner.getByLabel("Responsable").selectOption("Laura");
   await expect(owner.getByLabel("Origen del dinero")).toHaveValue("");
   await owner
@@ -194,14 +226,21 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
     sales.getByText("Los pagos de tus pedidos aparecerán aquí."),
   ).toBeVisible();
   await sales.getByRole("link", { name: "Gastos", exact: true }).click();
-  await expect(sales.getByText("Entrega local", { exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    sales.getByRole("heading", { name: "Entrega local", exact: true }),
+  ).toHaveCount(0);
   await sales.getByText("Registrar un gasto", { exact: true }).click();
-  await sales.getByLabel("Concepto", { exact: true }).fill("Gasto Laura");
-  await sales.getByLabel("Categoría", { exact: true }).selectOption("Otros");
+  const newSalesExpense = sales.locator("section.panel").filter({
+    has: sales.getByRole("heading", { name: "Nuevo gasto", exact: true }),
+  });
+  await expect(
+    newSalesExpense.getByLabel("Concepto 1", { exact: true }).locator("option"),
+  ).toContainText(["Entrega local"]);
+  await addExpenseConcept(newSalesExpense, "Gasto Laura", "Otros", "pieza");
   await sales.getByLabel("Responsable", { exact: true }).selectOption("Laura");
-  await sales.getByLabel("Importe (MXN)", { exact: true }).fill("5.00");
+  await newSalesExpense
+    .getByLabel("Precio unitario 1 (MXN)", { exact: true })
+    .fill("5.00");
   await sales
     .getByLabel("Origen del dinero", { exact: true })
     .selectOption({ label: "Banco de Miguel" });
@@ -277,27 +316,21 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(
     reportMetric("Utilidad del corte").getByText("$42.66", { exact: true }),
   ).toBeVisible();
-  const byOwner = owner
-    .locator("section.panel")
-    .filter({
-      has: owner.getByRole("heading", {
-        name: "Desglose por titular del dinero",
-        exact: true,
-      }),
-    });
+  const byOwner = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", {
+      name: "Desglose por titular del dinero",
+      exact: true,
+    }),
+  });
   await expect(
-    byOwner
-      .getByRole("row")
-      .filter({
-        has: owner.getByRole("rowheader", { name: "Miguel", exact: true }),
-      }),
+    byOwner.getByRole("row").filter({
+      has: owner.getByRole("rowheader", { name: "Miguel", exact: true }),
+    }),
   ).toHaveText(/Miguel\s*\$26\.00\s*\$5\.00\s*\$21\.00/);
   await expect(
-    byOwner
-      .getByRole("row")
-      .filter({
-        has: owner.getByRole("rowheader", { name: "Laura", exact: true }),
-      }),
+    byOwner.getByRole("row").filter({
+      has: owner.getByRole("rowheader", { name: "Laura", exact: true }),
+    }),
   ).toHaveText(/Laura\s*\$34\.00\s*\$12\.34\s*\$21\.66/);
   await owner
     .getByLabel("Titular del dinero", { exact: true })
@@ -542,5 +575,118 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(owner.getByText("Ana producción", { exact: true })).toHaveCount(
     0,
   );
+  // A mixed purchase preserves captured values while expanding the shared catalog.
+  await owner.goto("/nueces-delitte/gastos");
+  await owner.getByText("Registrar un gasto", { exact: true }).click();
+  const newMixedExpense = owner.locator("section.panel").filter({
+    has: owner.getByRole("heading", { name: "Nuevo gasto", exact: true }),
+  });
+  await addExpenseConcept(
+    newMixedExpense,
+    "Nuez natural mitades",
+    "Materia prima",
+    "kg",
+  );
+  await newMixedExpense.getByLabel("Cantidad 1", { exact: true }).fill("1.25");
+  await newMixedExpense
+    .getByLabel("Precio unitario 1 (MXN)", { exact: true })
+    .fill("100.00");
+  await newMixedExpense
+    .getByLabel("Responsable", { exact: true })
+    .selectOption("Miguel");
+  await newMixedExpense
+    .getByLabel("Origen del dinero", { exact: true })
+    .selectOption("OWNER_BANK");
+  await newMixedExpense
+    .getByRole("button", { name: "＋ Agregar renglón", exact: true })
+    .click();
+  await newMixedExpense
+    .getByRole("button", { name: "Agregar concepto al catálogo", exact: true })
+    .nth(1)
+    .click();
+  await newMixedExpense
+    .getByLabel("Nombre del concepto", { exact: true })
+    .fill(" nuez natural mitades ");
+  await newMixedExpense
+    .getByLabel("Categoría del concepto", { exact: true })
+    .selectOption("Empaque");
+  await newMixedExpense
+    .getByLabel("Unidad del concepto", { exact: true })
+    .selectOption("pieza");
+  await newMixedExpense
+    .getByRole("button", { name: "Guardar concepto", exact: true })
+    .click();
+  await expect(newMixedExpense.getByRole("alert")).toHaveText(
+    "Ya existe un registro con estos datos.",
+  );
+  await expect(
+    newMixedExpense.getByLabel("Cantidad 1", { exact: true }),
+  ).toHaveValue("1.25");
+  await newMixedExpense
+    .getByLabel("Nombre del concepto", { exact: true })
+    .fill("Cajas blancas para envíos");
+  await newMixedExpense
+    .getByRole("button", { name: "Guardar concepto", exact: true })
+    .click();
+  await expect(
+    newMixedExpense.getByRole("region", {
+      name: "Agregar concepto al catálogo",
+    }),
+  ).toHaveCount(0);
+  await expect(
+    newMixedExpense.getByLabel("Cantidad 1", { exact: true }),
+  ).toHaveValue("1.25");
+  await expect(
+    newMixedExpense.getByLabel("Precio unitario 1 (MXN)", { exact: true }),
+  ).toHaveValue("100.00");
+  await expect(
+    newMixedExpense.getByLabel("Origen del dinero", { exact: true }),
+  ).toHaveValue("OWNER_BANK");
+  await newMixedExpense.getByLabel("Cantidad 2", { exact: true }).fill("3");
+  await newMixedExpense
+    .getByLabel("Precio unitario 2 (MXN)", { exact: true })
+    .fill("40.00");
+  await expect(
+    newMixedExpense.getByLabel("Importe total (MXN)", { exact: true }),
+  ).toHaveText("$245.00");
+  await owner.screenshot({
+    path: "test-results/expenses-desktop.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await owner.screenshot({
+    path: "test-results/expenses-mobile.png",
+    fullPage: true,
+  });
+  await newMixedExpense
+    .getByRole("button", { name: "Registrar gasto", exact: true })
+    .click();
+  const mixedExpense = owner.locator("details").filter({
+    has: owner.getByRole("heading", {
+      name: "Nuez natural mitades, Cajas blancas para envíos",
+      exact: true,
+    }),
+  });
+  await expect(mixedExpense.locator("summary")).toContainText("$245.00");
+  await mixedExpense.locator("summary").click();
+  await expect(
+    mixedExpense.getByRole("table", { name: "Desglose del gasto" }),
+  ).toContainText("1.250 kg");
+  await mixedExpense.getByLabel("Cantidad 2", { exact: true }).fill("4");
+  await mixedExpense
+    .getByRole("button", { name: "Guardar corrección", exact: true })
+    .click();
+  await expect(mixedExpense.locator("summary")).toContainText("$285.00");
+  await owner.setViewportSize({ width: 1280, height: 900 });
+  await owner.goto("/otra-empresa/gastos");
+  await owner.getByText("Registrar un gasto", { exact: true }).click();
+  await expect(
+    owner.getByLabel("Concepto 1", { exact: true }).locator("option"),
+  ).not.toContainText(["Nuez natural mitades"]);
   await context.close();
 });

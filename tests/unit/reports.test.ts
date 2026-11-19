@@ -114,3 +114,38 @@ describe("corte semanal por titular del dinero", () => {
     expect(cut.categories).toHaveLength(0);
   });
 });
+
+describe("gastos con varias categorías", () => {
+  it("reparte los importes por categoría y cuenta una sola compra", () => {
+    const week = reportWeek("2026-11-18");
+    const cut = weeklyCut(
+      [
+        {
+          kind: "expense",
+          amount: 430125n,
+          day: week.start,
+          location: "OWNER_BANK",
+          category: "Varias categorías",
+          categoryParts: [
+            { category: "Materia prima", amount: 400000n },
+            { category: "Materia prima", amount: 6125n },
+            { category: "Empaque", amount: 24000n },
+          ],
+        },
+      ],
+      week.days,
+    );
+    expect(cut.total).toMatchObject({ expenses: 430125n, expensesCount: 1 });
+    expect(cut.owners.find((row) => row.key === "owner")).toMatchObject({
+      expenses: 430125n,
+      expensesCount: 1,
+    });
+    expect(cut.categories).toMatchObject([
+      { key: "Empaque", expenses: 24000n, expensesCount: 1 },
+      { key: "Materia prima", expenses: 406125n, expensesCount: 1 },
+    ]);
+    expect(cut.categories.reduce((sum, row) => sum + row.expenses, 0n)).toBe(
+      cut.total.expenses,
+    );
+  });
+});

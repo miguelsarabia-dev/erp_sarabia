@@ -1,3 +1,5 @@
+import { saveExpenseConcept } from "@/modules/expenses/concepts";
+import { initialExpenseConcepts } from "@/modules/expenses/domain";
 import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import type { Client } from "pg";
@@ -14,7 +16,7 @@ import {
 } from "@/modules/accounts/service";
 import { saveProduct } from "@/modules/catalog/service";
 import { saveCustomer } from "@/modules/crm/service";
-import { saveExpense } from "@/modules/expenses/service";
+import { saveExpense, saveExpenseEntry } from "@/modules/expenses/service";
 import { saveLauraMembership } from "@/modules/funds/service";
 import {
   saveDelivery,
@@ -294,6 +296,18 @@ async function seedDelitte(owner: string, laura: string, finance: string) {
 
   const recent = (daysAgo: number) =>
     shiftDate(today, -Math.min(daysAgo, Number(today.slice(8)) - 1));
+  const expenseConcepts = [];
+  for (const concept of initialExpenseConcepts)
+    expenseConcepts.push(await saveExpenseConcept(owner, delitte, concept));
+  await saveExpenseEntry(owner, delitte, {
+    items: [
+      { concept_id: expenseConcepts[0].id, quantity: "2.5", price: "285.00" },
+      { concept_id: expenseConcepts[4].id, quantity: "6", price: "40.00" },
+    ],
+    fund_location: "OWNER_BANK",
+    responsible: "Miguel",
+    spent_at: `${today}T11:30`,
+  });
   const expenses = [
     [
       "Compra de nuez a granel",

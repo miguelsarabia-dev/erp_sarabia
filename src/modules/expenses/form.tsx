@@ -1,4 +1,8 @@
-import type { Expense, FundLocation } from "@/generated/prisma/client";
+import type {
+  Expense,
+  ExpenseItem,
+  FundLocation,
+} from "@/generated/prisma/client";
 import { expenseAction } from "@/app/actions";
 import { decimal } from "@/shared/money";
 import { localInput } from "@/shared/dates";
@@ -7,59 +11,68 @@ import { expenseCategories, expenseResponsibles } from "./catalog";
 import { Submit } from "@/shared/ui/submit";
 import { FundSelect } from "@/modules/funds/fields";
 import { fundLabel, usesSimpleFinance } from "@/modules/funds/locations";
+import { ExpenseEditor } from "./editor";
+import type { ExpenseConceptOption } from "./domain";
 export function ExpenseForm({
   slug,
   timezone,
   expense,
   accounts,
+  concepts,
 }: {
   slug: string;
   timezone: string;
-  expense?: Expense & { origin: FundLocation | null };
+  expense?: Expense & { origin: FundLocation | null; items: ExpenseItem[] };
+  concepts: ExpenseConceptOption[];
   accounts: { id: string; name: string; type: string; active: boolean }[];
 }) {
   const simple = usesSimpleFinance(slug);
-  return (
-    <form action={expenseAction.bind(null, slug)}>
+  const legacy = expense && !expense.itemized;
+  const fields = (
+    <>
       <input type="hidden" name="id" value={expense?.id ?? ""} />
       <div className="form-grid">
-        <Field label="Concepto">
-          <Input name="concept" defaultValue={expense?.concept} required />
-        </Field>
-        <Field label="Categoría">
-          <Select
-            name="category"
-            defaultValue={expense?.category ?? ""}
-            required
-          >
-            <option value="" disabled>
-              Selecciona una categoría
-            </option>
-            {expense &&
-              !expenseCategories.some(
-                (value) => value === expense.category,
-              ) && (
-                <option value={expense.category}>
-                  {expense.category} (anterior)
+        {legacy ? (
+          <>
+            <Field label="Concepto">
+              <Input name="concept" defaultValue={expense?.concept} required />
+            </Field>
+            <Field label="Categoría">
+              <Select
+                name="category"
+                defaultValue={expense?.category ?? ""}
+                required
+              >
+                <option value="" disabled>
+                  Selecciona una categoría
                 </option>
-              )}
-            {expenseCategories.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Importe (MXN)">
-          <Input
-            name="amount"
-            type="number"
-            step="0.01"
-            min="0.01"
-            defaultValue={expense ? decimal(expense.amount_cents) : ""}
-            required
-          />
-        </Field>
+                {expense &&
+                  !expenseCategories.some(
+                    (value) => value === expense.category,
+                  ) && (
+                    <option value={expense.category}>
+                      {expense.category} (anterior)
+                    </option>
+                  )}
+                {expenseCategories.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Importe (MXN)">
+              <Input
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                defaultValue={expense ? decimal(expense.amount_cents) : ""}
+                required
+              />
+            </Field>
+          </>
+        ) : null}
         <Field label={`Fecha y hora · ${timezone}`}>
           <Input
             name="spent_at"
@@ -145,6 +158,21 @@ export function ExpenseForm({
       <div className="form-actions">
         <Submit>{expense ? "Guardar corrección" : "Registrar gasto"}</Submit>
       </div>
-    </form>
+    </>
+  );
+  return legacy ? (
+    <form action={expenseAction.bind(null, slug)}>{fields}</form>
+  ) : (
+    <ExpenseEditor
+      slug={slug}
+      concepts={concepts}
+      initial={expense?.items.map((item) => ({
+        concept_id: item.concept_id,
+        quantity: decimal(item.quantity_milli, 3),
+        price: decimal(item.price_cents),
+      }))}
+    >
+      {fields}
+    </ExpenseEditor>
   );
 }

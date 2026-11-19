@@ -15,6 +15,8 @@ import {
   historicalFundLocations,
   movementFundLocation,
 } from "@/modules/funds/service";
+import { decimal } from "@/shared/money";
+import { expenseItemsSchema, expenseLineTotal, expenseTotal } from "./domain";
 import { localInstant } from "@/shared/dates";
 import {
   expenseCategories,
@@ -23,8 +25,8 @@ import {
   isCatalogValue,
 } from "./catalog";
 import { DomainError } from "@/shared/validation";
-import type { Expense } from "@/generated/prisma/client";
-function snapshot(value: Expense) {
+import type { Expense, ExpenseItem } from "@/generated/prisma/client";
+function snapshot(value: Expense & { items: ExpenseItem[] }) {
   return {
     concept: value.concept,
     category: value.category,
@@ -35,6 +37,16 @@ function snapshot(value: Expense) {
     account_id: value.account_id,
     fund_location: value.fund_location,
     active: value.active,
+    itemized: value.itemized,
+    items: value.items.map((item) => ({
+      concept_id: item.concept_id,
+      concept_name: item.concept_name,
+      category: item.category,
+      unit: item.unit,
+      quantity_milli: item.quantity_milli.toString(),
+      price_cents: item.price_cents.toString(),
+      total_cents: item.total_cents.toString(),
+    })),
   };
 }
 export const expenseSchema = z.object({
@@ -62,10 +74,68 @@ export function saveExpense(actor: string, slug: string, input: unknown) {
     saveExpenseInTransaction(tx, ctx, input),
   );
 }
+// Entry point for the UI: new manual expenses always require catalog items.
+export function saveExpenseEntry(actor: string, slug: string, input: unknown) {
+  const data = z
+    .object({ id: id.optional(), items: z.unknown().optional() })
+    .parse(input);
+  return companyTransaction(actor, slug, "cash.write", async (tx, ctx) => {
+    if (data.items === undefined) {
+      if (!data.id)
+        throw new DomainError("Agrega al menos un concepto del catálogo.");
+      return saveExpenseInTransaction(tx, ctx, input);
+    }
+    const lines = expenseItemsSchema.parse(data.items);
+    const concepts = await tx.expenseConcept.findMany({
+      where: { id: { in: lines.map((line) => line.concept_id) } },
+    });
+    const items = lines.map((line, position) => {
+      const concept = must(
+        concepts.find((c) => c.id === line.concept_id),
+        "Selecciona un concepto de esta empresa.",
+      );
+      return {
+        company_id: ctx.companyId,
+        concept_id: concept.id,
+        position,
+        concept_name: concept.name,
+        category: concept.category,
+        unit: concept.unit,
+        quantity_milli: line.quantity,
+        price_cents: line.price,
+        total_cents: expenseLineTotal(line.price, line.quantity, concept.unit),
+      };
+    });
+    const names = [...new Set(items.map((item) => item.concept_name))];
+    const category = items.every((item) => item.category === items[0].category)
+      ? items[0].category
+      : "Varias categorías";
+    return writeExpense(
+      tx,
+      ctx,
+      {
+        ...(input as Record<string, unknown>),
+        concept: names.join(", ").slice(0, 200),
+        category,
+        amount: decimal(expenseTotal(items.map((item) => item.total_cents))),
+      },
+      items,
+    );
+  });
+}
+type ItemData = Omit<ExpenseItem, "id" | "expense_id">;
 export async function saveExpenseInTransaction(
   tx: Tx,
   ctx: CompanyContext,
   input: unknown,
+) {
+  return writeExpense(tx, ctx, input);
+}
+async function writeExpense(
+  tx: Tx,
+  ctx: CompanyContext,
+  input: unknown,
+  items?: ItemData[],
 ) {
   const actor = ctx.actorId;
   const {
@@ -77,8 +147,15 @@ export async function saveExpenseInTransaction(
     payment_type,
     ...data
   } = expenseSchema.parse(input);
+  if (recordId)
+    await tx.$queryRaw`SELECT id FROM expense WHERE id=${recordId}::uuid AND company_id=${ctx.companyId}::uuid FOR UPDATE`;
   const before = recordId
-    ? must(await tx.expense.findFirst({ where: { id: recordId } }))
+    ? must(
+        await tx.expense.findFirst({
+          where: { id: recordId },
+          include: { items: { orderBy: { position: "asc" } } },
+        }),
+      )
     : null;
   if (
     before &&
@@ -87,7 +164,14 @@ export async function saveExpenseInTransaction(
     throw new DomainError(
       "Este gasto pertenece a un corte de mano de obra. Anula el corte desde Mano de obra para corregirlo.",
     );
-  if (!isCatalogValue(data.category, expenseCategories, before?.category))
+  if (before && before.itemized !== (items !== undefined))
+    throw new DomainError(
+      "Conserva el formato original del gasto al corregirlo.",
+    );
+  if (
+    !items &&
+    !isCatalogValue(data.category, expenseCategories, before?.category)
+  )
     throw new DomainError("Selecciona una categoría del catálogo.");
   if (
     !isCatalogValue(data.responsible, expenseResponsibles, before?.responsible)
@@ -144,8 +228,25 @@ export async function saveExpenseInTransaction(
         data: fields,
       })
     : await tx.expense.create({
-        data: { ...fields, company_id: ctx.companyId, created_by: actor },
+        data: {
+          ...fields,
+          itemized: items !== undefined,
+          company_id: ctx.companyId,
+          created_by: actor,
+        },
       });
+  if (items) {
+    await tx.expenseItem.deleteMany({ where: { expense_id: record.id } });
+    await tx.expenseItem.createMany({
+      data: items.map((item) => ({ ...item, expense_id: record.id })),
+    });
+  }
+  const afterItems = items
+    ? await tx.expenseItem.findMany({
+        where: { expense_id: record.id },
+        orderBy: { position: "asc" },
+      })
+    : [];
   await audit(
     tx,
     ctx,
@@ -153,7 +254,7 @@ export async function saveExpenseInTransaction(
     record.id,
     {
       before: before ? snapshot(before) : null,
-      after: snapshot(record),
+      after: snapshot({ ...record, items: afterItems }),
     },
   );
   return record;
@@ -172,7 +273,11 @@ export function listExpenses(
         ...(user ? { created_by: user } : {}),
         ...fundLocationWhere(usesSimpleFinance(ctx.slug) ? fund : "", history),
       },
-      include: { account: true, labor_payment: true },
+      include: {
+        account: true,
+        labor_payment: true,
+        items: { orderBy: { position: "asc" } },
+      },
       orderBy: [{ spent_at: "desc" }, { id: "desc" }],
       take: 200,
       skip: (page - 1) * 200,

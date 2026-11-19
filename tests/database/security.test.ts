@@ -1807,3 +1807,413 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
     });
   },
 );
+
+const detailCompany = "d1000000-0000-4000-8000-000000000001";
+const detailConcept = "d2000000-0000-4000-8000-000000000001";
+const foreignConcept = "d2000000-0000-4000-8000-000000000002";
+const detailOwnerExpense = "d3000000-0000-4000-8000-000000000001";
+const detailSalesExpense = "d3000000-0000-4000-8000-000000000002";
+let detailAccount: string;
+describe("migración y políticas del catálogo y desglose de gastos", () => {
+  beforeAll(async () => {
+    await query(
+      "INSERT INTO company(id,name,slug) VALUES($1,'Pruebas de gastos','expense-details-test')",
+      [detailCompany],
+    );
+    for (const [actor, role] of [
+      [ids.owner, "OWNER"],
+      [ids.sales, "SALES"],
+      [ids.finance, "FINANCE"],
+      [ids.viewer, "VIEWER"],
+    ])
+      await query(
+        'INSERT INTO membership(id,company_id,user_id,role) VALUES(gen_random_uuid(),$1,$2,$3::"Role")',
+        [detailCompany, actor, role],
+      );
+    detailAccount = (
+      await query<{ id: string }>(
+        "SELECT id FROM financial_account WHERE code=$1",
+        [`cash-company:${detailCompany}`],
+      )
+    ).rows[0].id;
+    await scoped(ids.owner, detailCompany, () =>
+      query(
+        "INSERT INTO expense_concept(id,company_id,name,category,unit,created_by) VALUES($1,$2,'Materia de prueba','Materia prima','kg',$3)",
+        [detailConcept, detailCompany, ids.owner],
+      ),
+    );
+    await scoped(ids.owner, ids.b, () =>
+      query(
+        "INSERT INTO expense_concept(id,company_id,name,category,unit,created_by) VALUES($1,$2,'Ajeno','Otros','pieza',$3)",
+        [foreignConcept, ids.b, ids.owner],
+      ),
+    );
+    for (const [actor, headerId] of [
+      [ids.owner, detailOwnerExpense],
+      [ids.sales, detailSalesExpense],
+    ])
+      await scoped(actor, detailCompany, async () => {
+        await query(
+          "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,account_id,itemized) VALUES($1,$2,'Materia de prueba','Materia prima',100,now(),'Miguel',$3,$4,true)",
+          [headerId, detailCompany, actor, detailAccount],
+        );
+        await query(
+          "INSERT INTO expense_item(company_id,expense_id,concept_id,position,concept_name,category,unit,quantity_milli,price_cents,total_cents) VALUES($1,$2,$3,0,'Materia de prueba','Materia prima','kg',1000,100,100)",
+          [detailCompany, headerId, detailConcept],
+        );
+      });
+  });
+  it("carga los cinco conceptos solicitados y conserva los gastos anteriores sin inventar renglones", async () => {
+    expect(
+      (
+        await query<{ name: string }>(
+          "SELECT name FROM expense_concept WHERE company_id=$1 ORDER BY name",
+          [simpleCompany],
+        )
+      ).rows.map((row) => row.name),
+    ).toEqual([
+      "Azúcar",
+      "Cajas blancas para envíos",
+      "Chocolate",
+      "Nuez natural mitades",
+      "Nuez natural pedacería",
+    ]);
+    const historical = (
+      await query<{ itemized: boolean; amount_cents: string }>(
+        "SELECT itemized,amount_cents::text FROM expense WHERE concept='Efectivo de empresa anterior'",
+        [],
+      )
+    ).rows[0];
+    expect(historical).toEqual({ itemized: false, amount_cents: "100" });
+  });
+  it("comparte el catálogo dentro de la empresa y hereda la privacidad del gasto", async () => {
+    expect(
+      (
+        await scoped(ids.owner, detailCompany, () =>
+          query("SELECT * FROM expense_item"),
+        )
+      ).rows,
+    ).toHaveLength(2);
+    expect(
+      (
+        await scoped(ids.sales, detailCompany, () =>
+          query<{ expense_id: string }>("SELECT expense_id FROM expense_item"),
+        )
+      ).rows,
+    ).toEqual([{ expense_id: detailSalesExpense }]);
+    expect(
+      (
+        await scoped(ids.viewer, detailCompany, () =>
+          query("SELECT * FROM expense_concept"),
+        )
+      ).rows,
+    ).toHaveLength(1);
+    expect(
+      (
+        await scoped(ids.viewer, detailCompany, () =>
+          query("SELECT * FROM expense_item"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await scoped(ids.owner, ids.a, () =>
+          query("SELECT * FROM expense_item"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await scoped(ids.owner, "", () =>
+          query("SELECT * FROM expense_concept"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+  });
+  it("no expone tablas ni funciones a los roles de la API y bloquea altas de consulta", async () => {
+    const permissions = await query<{ allowed: boolean }>(
+      `SELECT has_table_privilege(role,table_name,'SELECT') AS allowed FROM unnest(ARRAY['anon','authenticated']) role CROSS JOIN unnest(ARRAY['public.expense_concept','public.expense_item']) table_name`,
+    );
+    expect(permissions.rows.every((row) => !row.allowed)).toBe(true);
+    expect(
+      (
+        await query<{ allowed: boolean }>(
+          "SELECT has_function_privilege('anon','erp_private.check_expense_items()','EXECUTE') AS allowed",
+        )
+      ).rows[0].allowed,
+    ).toBe(false);
+    await expect(
+      scoped(ids.viewer, detailCompany, () =>
+        query(
+          "INSERT INTO expense_concept(company_id,name,category,unit,created_by) VALUES($1,'Prohibido','Otros','pieza',$2)",
+          [detailCompany, ids.viewer],
+        ),
+      ),
+    ).rejects.toThrow();
+  });
+  it("rechaza totales incongruentes, eliminación del último renglón y cambios de formato", async () => {
+    await expect(
+      scoped(ids.owner, detailCompany, () =>
+        query("UPDATE expense SET amount_cents=99 WHERE id=$1", [
+          detailOwnerExpense,
+        ]),
+      ),
+    ).rejects.toThrow("Expense total differs");
+    await expect(
+      scoped(ids.owner, detailCompany, () =>
+        query("DELETE FROM expense_item WHERE expense_id=$1", [
+          detailOwnerExpense,
+        ]),
+      ),
+    ).rejects.toThrow("Expense total differs");
+    await expect(
+      scoped(ids.owner, detailCompany, () =>
+        query("UPDATE expense SET itemized=false WHERE id=$1", [
+          detailOwnerExpense,
+        ]),
+      ),
+    ).rejects.toThrow("immutable");
+    expect(
+      (
+        await scoped(ids.sales, detailCompany, () =>
+          query("DELETE FROM expense_item WHERE expense_id=$1 RETURNING id", [
+            detailOwnerExpense,
+          ]),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await expect(
+      scoped(ids.owner, detailCompany, () =>
+        query("UPDATE expense_item SET total_cents=99 WHERE expense_id=$1", [
+          detailOwnerExpense,
+        ]),
+      ),
+    ).rejects.toThrow();
+  });
+  it("bloquea relaciones entre empresas, snapshots falsos e importes incorrectos", async () => {
+    for (const [concept, name, total] of [
+      [foreignConcept, "Ajeno", 100],
+      [detailConcept, "Nombre manipulado", 100],
+      [detailConcept, "Materia de prueba", 99],
+    ])
+      await expect(
+        scoped(ids.owner, detailCompany, () =>
+          query(
+            "INSERT INTO expense_item(company_id,expense_id,concept_id,position,concept_name,category,unit,quantity_milli,price_cents,total_cents) VALUES($1,$2,$3,1,$4,'Materia prima','kg',1000,100,$5)",
+            [detailCompany, detailOwnerExpense, concept, name, total],
+          ),
+        ),
+      ).rejects.toThrow();
+  });
+});
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "gastos desglosados con Prisma",
+  () => {
+    it("crea conceptos, corrige una compra mixta y concilia reportes, saldos, dashboard y auditoría", async () => {
+      const { saveExpenseConcept, expenseConceptOptions } =
+        await import("@/modules/expenses/concepts");
+      const { saveExpenseEntry, saveExpense, listExpenses } =
+        await import("@/modules/expenses/service");
+      const { weeklyReport } = await import("@/modules/reports/service");
+      const { dashboard } = await import("@/modules/dashboard/service");
+      const { accountOverview } = await import("@/modules/accounts/service");
+      const nuts = await saveExpenseConcept(
+        ids.finance,
+        "expense-details-test",
+        { name: "Nuez", category: "Materia prima", unit: "kg" },
+      );
+      const boxes = await saveExpenseConcept(
+        ids.sales,
+        "expense-details-test",
+        { name: "Cajas", category: "Empaque", unit: "pieza" },
+      );
+      await expect(
+        saveExpenseConcept(ids.owner, "expense-details-test", {
+          name: " nuez ",
+          category: "Otros",
+          unit: "kg",
+        }),
+      ).rejects.toThrow();
+      await expect(
+        saveExpenseConcept(ids.viewer, "expense-details-test", {
+          name: "Sin permiso",
+          category: "Otros",
+          unit: "pieza",
+        }),
+      ).rejects.toThrow();
+      expect(
+        (await expenseConceptOptions(ids.viewer, "expense-details-test")).map(
+          (c) => c.name,
+        ),
+      ).toContain("Nuez");
+      const data = {
+        items: [
+          { concept_id: nuts.id, quantity: "1.25", price: "100" },
+          { concept_id: boxes.id, quantity: "3", price: "40" },
+        ],
+        spent_at: "2032-01-07T12:00",
+        responsible: "Laura",
+        account_id: detailAccount,
+        amount: "0.01",
+        category: "Otros",
+        concept: "Ignorado",
+      };
+      const baseline = (
+        await accountOverview(ids.owner, "expense-details-test")
+      ).accounts.find((a) => a.id === detailAccount)!.balance!;
+      const expense = await saveExpenseEntry(
+        ids.finance,
+        "expense-details-test",
+        data,
+      );
+      expect(expense).toMatchObject({
+        itemized: true,
+        amount_cents: 24500n,
+        category: "Varias categorías",
+        concept: "Nuez, Cajas",
+      });
+      expect(
+        (await listExpenses(ids.finance, "expense-details-test")).find(
+          (e) => e.id === expense.id,
+        )?.items,
+      ).toMatchObject([
+        {
+          concept_name: "Nuez",
+          unit: "kg",
+          quantity_milli: 1250n,
+          price_cents: 10000n,
+          total_cents: 12500n,
+        },
+        {
+          concept_name: "Cajas",
+          unit: "pieza",
+          quantity_milli: 3000n,
+          price_cents: 4000n,
+          total_cents: 12000n,
+        },
+      ]);
+      expect(
+        (
+          await dashboard(
+            ids.owner,
+            "expense-details-test",
+            "2032-01-05",
+            "2032-01-11",
+          )
+        ).spent,
+      ).toBe(24500n);
+      expect(
+        (
+          await accountOverview(ids.owner, "expense-details-test")
+        ).accounts.find((a) => a.id === detailAccount)!.balance,
+      ).toBe(baseline - 24500n);
+      const report = await weeklyReport(
+        ids.owner,
+        "expense-details-test",
+        "2032-01-07",
+      );
+      expect(report.total).toMatchObject({
+        expenses: 24500n,
+        expensesCount: 1,
+      });
+      expect(report.categories).toMatchObject([
+        { key: "Empaque", expenses: 12000n },
+        { key: "Materia prima", expenses: 12500n },
+      ]);
+      await expect(
+        saveExpenseEntry(ids.sales, "expense-details-test", {
+          ...data,
+          id: expense.id,
+        }),
+      ).rejects.toThrow();
+      await expect(
+        saveExpense(ids.owner, "expense-details-test", {
+          ...data,
+          id: expense.id,
+          amount: "245",
+          category: "Otros",
+          concept: "Cambio de formato",
+        }),
+      ).rejects.toThrow("formato original");
+      await expect(
+        saveExpenseEntry(ids.owner, "expense-details-test", {
+          ...data,
+          items: [],
+        }),
+      ).rejects.toThrow();
+      await expect(
+        saveExpenseEntry(ids.owner, "expense-details-test", {
+          ...data,
+          items: [{ concept_id: foreignConcept, quantity: "1", price: "1" }],
+        }),
+      ).rejects.toThrow("esta empresa");
+      await expect(
+        saveExpenseEntry(ids.owner, "expense-details-test", {
+          ...data,
+          items: [{ concept_id: boxes.id, quantity: "1.5", price: "1" }],
+        }),
+      ).rejects.toThrow("enteras");
+      await expect(
+        saveExpenseEntry(ids.owner, "expense-details-test", {
+          ...data,
+          items: undefined,
+        }),
+      ).rejects.toThrow("catálogo");
+      const corrected = {
+        ...data,
+        id: expense.id,
+        items: [
+          { concept_id: nuts.id, quantity: "1.5", price: "100" },
+          { concept_id: boxes.id, quantity: "4", price: "40" },
+        ],
+      };
+      await saveExpenseEntry(ids.owner, "expense-details-test", corrected);
+      const changed = (
+        await listExpenses(ids.owner, "expense-details-test")
+      ).find((e) => e.id === expense.id)!;
+      expect(changed).toMatchObject({
+        created_by: ids.finance,
+        amount_cents: 31000n,
+      });
+      expect(changed.items).toHaveLength(2);
+      const audit = (
+        await query<{
+          details: {
+            before: { amount_cents: string };
+            after: { amount_cents: string; items: object[] };
+          };
+        }>(
+          "SELECT details FROM audit_event WHERE entity_id=$1 AND action='expense.updated'",
+          [expense.id],
+        )
+      ).rows[0].details;
+      expect(audit.before.amount_cents).toBe("24500");
+      expect(audit.after.amount_cents).toBe("31000");
+      expect(audit.after.items).toHaveLength(2);
+      await saveExpenseEntry(ids.finance, "expense-details-test", {
+        ...corrected,
+        active: false,
+      });
+      expect(
+        (await weeklyReport(ids.owner, "expense-details-test", "2032-01-07"))
+          .total.expenses,
+      ).toBe(0n);
+      expect(
+        (
+          await dashboard(
+            ids.owner,
+            "expense-details-test",
+            "2032-01-05",
+            "2032-01-11",
+          )
+        ).spent,
+      ).toBe(0n);
+      expect(
+        (
+          await accountOverview(ids.owner, "expense-details-test")
+        ).accounts.find((a) => a.id === detailAccount)!.balance,
+      ).toBe(baseline);
+    });
+  },
+);

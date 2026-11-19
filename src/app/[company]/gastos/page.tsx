@@ -9,6 +9,7 @@ import { requireActor } from "@/modules/identity/service";
 import { listExpenses } from "@/modules/expenses/service";
 import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { accountOptions } from "@/modules/accounts/service";
+import { expenseConceptOptions } from "@/modules/expenses/concepts";
 import { ExpenseForm } from "@/modules/expenses/form";
 import { FundFilterSelect } from "@/modules/funds/fields";
 import {
@@ -17,7 +18,7 @@ import {
   usesSimpleFinance,
 } from "@/modules/funds/locations";
 import { can } from "@/shared/permissions";
-import { money } from "@/shared/money";
+import { decimal, money } from "@/shared/money";
 import { localDate } from "@/shared/dates";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
 import { Notice } from "@/shared/ui/forms";
@@ -43,9 +44,10 @@ export default async function Expenses({
   const simple = usesSimpleFinance(company);
   const fund = simple ? selectedFund(query.fund) : "";
   const user = selectedUser(query.user, users);
-  const [{ ctx }, expenses, { message }] = await Promise.all([
+  const [{ ctx }, expenses, concepts, { message }] = await Promise.all([
     companyOverview(actor.id, company),
     listExpenses(actor.id, company, page, user, fund),
+    expenseConceptOptions(actor.id, company),
     searchParams,
   ]);
   const edit = can(ctx.role, "cash.write");
@@ -75,6 +77,7 @@ export default async function Expenses({
                 slug={company}
                 timezone={ctx.timezone}
                 accounts={accounts}
+                concepts={concepts}
               />
             </div>
           </details>
@@ -124,6 +127,35 @@ export default async function Expenses({
               <span className="font-medium">{money(e.amount_cents)}</span>
             </summary>
             <div className="editor-body">
+              {e.items.length ? (
+                <div className="mb-5 overflow-x-auto">
+                  <table>
+                    <caption className="sr-only">Desglose del gasto</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Concepto</th>
+                        <th scope="col">Categoría</th>
+                        <th scope="col">Cantidad</th>
+                        <th scope="col">Precio unitario</th>
+                        <th scope="col">Importe</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {e.items.map((item) => (
+                        <tr key={item.id}>
+                          <td>{item.concept_name}</td>
+                          <td>{item.category}</td>
+                          <td className="numeric">
+                            {decimal(item.quantity_milli, 3)} {item.unit}
+                          </td>
+                          <td className="numeric">{money(item.price_cents)}</td>
+                          <td className="numeric">{money(item.total_cents)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
               {e.labor_payment ? (
                 <p>
                   Gasto generado por un corte de mano de obra.{" "}
@@ -143,6 +175,7 @@ export default async function Expenses({
                   timezone={ctx.timezone}
                   expense={e}
                   accounts={accounts}
+                  concepts={concepts}
                 />
               ) : (
                 <p>Responsable: {e.responsible}</p>

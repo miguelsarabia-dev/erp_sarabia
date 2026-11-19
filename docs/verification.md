@@ -53,3 +53,12 @@ Se vaciaron en Supabase los 2 clientes, 2 productos, 1 pedido con 2 partidas, 2 
 
 Los textos visibles usan Miguel y Laura. Las etiquetas de bancos, efectivo, responsables y rol principal muestran Miguel; los reportes usan «Titular del dinero». Los identificadores internos de permisos y fondos conservan sus valores para mantener la compatibilidad. TypeScript, ESLint, las 69 pruebas locales y el recorrido Chromium con base temporal pasan.
 La verificación adicional con Supabase real confirmó que ambos correos siguen iniciando sesión, que Gastos ofrece Miguel y Laura como responsables y que el corte semanal está vacío. El selector de empresas, Gastos, Corte semanal y Configuración no muestran la denominación anterior.
+
+## Catálogo y desglose de gastos — 18 de noviembre de 2026
+
+- Nuevas compras con varios conceptos del catálogo por empresa, cantidades en milésimas y precios en centavos. Se comprueban redondeo por renglón, total, límites y piezas enteras; el servidor ignora los totales manipulados del cliente.
+- El catálogo inicial incluye nuez natural mitades, nuez natural pedacería, azúcar, chocolate y cajas blancas para envíos. Crear conceptos requiere permiso de gastos; el catálogo se comparte dentro de la empresa y los renglones heredan la privacidad de su gasto.
+- `npm test`: 78 casos pasan; los 18 casos que requieren PostgreSQL nativo se ejecutan en la siguiente suite. `test:postgres`: 52 casos pasan, incluyendo los servicios Prisma, correcciones auditadas, restricciones de totales, aislamiento, reportes por categoría, saldos y dashboard. Son 96 casos distintos entre dominio y base de datos.
+- Las trece migraciones se aplican correctamente sobre PostgreSQL vacío. La prueba con datos históricos conserva los gastos anteriores sin inferir su desglose y carga los cinco conceptos iniciales. La restauración física conserva 63 eventos de auditoría y RLS deniega el acceso sin contexto.
+- Chromium con PostgreSQL real y Auth HTTP simulado recorre el alta de conceptos, error por duplicado sin perder la captura, compra mixta, edición desde móvil y aislamiento entre empresas. Se revisaron capturas de escritorio y móvil de 390 px, sin desbordamiento horizontal de la página.
+- TypeScript, ESLint y compilación de producción con Next.js 16.4.6 pasan. Los gastos de Mano de obra siguen protegidos y sus cortes continúan funcionando en el recorrido completo.

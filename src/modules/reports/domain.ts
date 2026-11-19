@@ -52,6 +52,7 @@ export type ReportMovement = {
   day: string;
   location: FundLocation | null;
   category: string;
+  categoryParts?: { category: string; amount: bigint }[];
 };
 export type CutTotals = {
   sales: bigint;
@@ -111,22 +112,33 @@ export function weeklyCut(
         visible.filter((movement) => movement.location === location),
       ),
     }));
+  // Allocate category amounts without turning a multi-line purchase into multiple expenses.
+  const categoryMovements = visible
+    .filter((movement) => movement.kind === "expense")
+    .flatMap((movement) => {
+      const amounts = new Map<string, bigint>();
+      for (const part of movement.categoryParts ?? [
+        { category: movement.category, amount: movement.amount },
+      ])
+        amounts.set(
+          part.category,
+          (amounts.get(part.category) ?? 0n) + part.amount,
+        );
+      return [...amounts].map(([category, amount]) => ({
+        ...movement,
+        category,
+        amount,
+      }));
+    });
   const categories = [
-    ...new Set(
-      visible
-        .filter((movement) => movement.kind === "expense")
-        .map((movement) => movement.category),
-    ),
+    ...new Set(categoryMovements.map((movement) => movement.category)),
   ]
     .sort((a, b) => a.localeCompare(b, "es"))
     .map((category) => ({
       key: category,
       label: category,
       ...cutTotals(
-        visible.filter(
-          (movement) =>
-            movement.kind === "expense" && movement.category === category,
-        ),
+        categoryMovements.filter((movement) => movement.category === category),
       ),
     }));
   return {

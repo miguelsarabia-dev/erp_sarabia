@@ -22,7 +22,9 @@ import {
   reversePayment,
   savePaymentMethod,
 } from "@/modules/payments/service";
-import { saveExpense } from "@/modules/expenses/service";
+import { saveExpenseEntry } from "@/modules/expenses/service";
+import { saveExpenseConcept } from "@/modules/expenses/concepts";
+import type { ExpenseConceptOption } from "@/modules/expenses/domain";
 import {
   saveEmployee,
   saveLaborEntry,
@@ -191,10 +193,25 @@ export async function reversalAction(slug: string, form: FormData) {
     reversePayment(actor, slug, str(form, "payment_id"), str(form, "reason")),
   );
 }
+export async function expenseConceptAction(
+  slug: string,
+  _previous: { message: string; concept?: ExpenseConceptOption },
+  form: FormData,
+): Promise<{ message: string; concept?: ExpenseConceptOption }> {
+  const actor = await requireActor();
+  try {
+    const concept = await saveExpenseConcept(actor.id, slug, fields(form));
+    revalidatePath(`/${slug}/gastos`);
+    return { message: "Concepto agregado.", concept };
+  } catch (error) {
+    return { message: failure(error) };
+  }
+}
 export async function expenseAction(slug: string, form: FormData) {
   return perform(`/${slug}/gastos`, (actor) =>
-    saveExpense(actor, slug, {
+    saveExpenseEntry(actor, slug, {
       ...fields(form),
+      ...(form.has("items") ? { items: JSON.parse(str(form, "items")) } : {}),
       id: str(form, "id") || undefined,
       active: form.has("active"),
     }),

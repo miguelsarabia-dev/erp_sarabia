@@ -71,6 +71,7 @@ model Company {
   payments    Payment[]
   reversals   PaymentReversal[]
   expenses    Expense[]
+  expense_concepts ExpenseConcept[]
   audits      AuditEvent[]
   cash_accounts FinancialAccount[]
   card_payments CreditCardPayment[]
@@ -265,11 +266,48 @@ model Expense {
   created_at      DateTime @default(now()) @db.Timestamptz(3)
   company         Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
   labor_payment   LaborPayment?
+  itemized        Boolean @default(false)
+  items           ExpenseItem[]
   @@unique([company_id, id])
   @@index([company_id, created_by], map: "expense_company_created_by_idx")
   @@index([company_id, spent_at])
   @@index([company_id, account_id], map: "expense_account_idx")
   @@map("expense")
+}
+
+model ExpenseConcept {
+  id         String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  name       String
+  category   String
+  unit       String
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company    Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  items      ExpenseItem[]
+  @@unique([company_id, id])
+  @@index([company_id, name])
+  @@map("expense_concept")
+}
+
+model ExpenseItem {
+  id             String @id @default(uuid()) @db.Uuid
+  company_id     String @db.Uuid
+  expense_id     String @db.Uuid
+  concept_id     String @db.Uuid
+  position       Int
+  concept_name   String
+  category       String
+  unit           String
+  quantity_milli BigInt
+  price_cents    BigInt
+  total_cents    BigInt
+  expense        Expense @relation(fields: [company_id, expense_id], references: [company_id, id], onDelete: Restrict)
+  concept        ExpenseConcept @relation(fields: [company_id, concept_id], references: [company_id, id], onDelete: Restrict)
+  @@unique([expense_id, position])
+  @@index([company_id, expense_id])
+  @@index([company_id, concept_id])
+  @@map("expense_item")
 }
 
 model Employee {

@@ -76,3 +76,9 @@ En las otras empresas, Miguel puede cargar las siete cuentas iniciales desde **C
 Con las migraciones aplicadas y la empresa `nueces-delitte` existente, ejecuta `npm run user:delitte` con la conexión administrativa y la clave secreta de Supabase configuradas. El comando prepara Miguel (`miguel@delit.com`, OWNER) y Laura (`laura@delit.com`, ADMIN), conserva los identificadores de sus perfiles locales anteriores y vincula la membresía de Laura en la configuración financiera. Crea usuarios confirmados con contraseña, sin enviar correos. Las contraseñas se generan y muestran al ejecutar; `MIGUEL_PASSWORD` y `LAURA_PASSWORD` permiten elegirlas. Repetir el comando cambia ambas contraseñas.
 
 Configura `AUTH_MODE=supabase` en el servidor de la aplicación, incluido el entorno de desarrollo cuando vayas a usar estas cuentas. No necesita `.local-auth.json`. El modo local y la demo siguen disponibles por separado.
+
+### Catálogo y desglose de gastos
+
+La migración `20261119010627_expense_catalog_items` es aditiva: agrega `expense_concept`, `expense_item` y el indicador `expense.itemized`, inicialmente falso para todos los gastos existentes. No reclasifica registros ni inventa cantidades históricas. Carga los cinco conceptos iniciales únicamente para la empresa existente `nueces-delitte`, atribuidos a su titular. Las demás empresas pueden crear su propio catálogo desde Gastos.
+
+Aplicar con `npm run db:deploy` y regenerar el cliente Prisma antes de usar la nueva versión. Las nuevas tablas tienen FORCE RLS; el catálogo se comparte entre miembros de una empresa, mientras los renglones heredan la visibilidad y los permisos de su gasto. No se concede acceso a la Data API. Los importes de los renglones y su suma se comprueban al guardar la transacción. La versión anterior de la aplicación sigue siendo compatible con la migración; el desglose requiere la versión nueva.

@@ -57,6 +57,7 @@ export function weeklyReport(
         fund_location: true,
         account_id: true,
         category: true,
+        items: { select: { category: true, total_cents: true } },
       },
     });
     const movements: ReportMovement[] = [
@@ -73,6 +74,12 @@ export function weeklyReport(
         day: formatInTimeZone(expense.spent_at, ctx.timezone, "yyyy-MM-dd"),
         location: movementFundLocation(expense, history),
         category: expense.category,
+        categoryParts: expense.items.length
+          ? expense.items.map((item) => ({
+              category: item.category,
+              amount: item.total_cents,
+            }))
+          : undefined,
       })),
     ];
     return { ctx, week, filter, ...weeklyCut(movements, week.days, filter) };

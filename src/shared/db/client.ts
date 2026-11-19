@@ -26,7 +26,9 @@ export function database() {
       !globalDb.erpDb.financialAccount ||
       !globalDb.erpDb.employee ||
       !globalDb.erpDb.laborEntry ||
-      !globalDb.erpDb.laborPayment)
+      !globalDb.erpDb.laborPayment ||
+      !globalDb.erpDb.expenseConcept ||
+      !globalDb.erpDb.expenseItem)
   ) {
     void globalDb.erpDb.$disconnect();
     globalDb.erpDb = undefined;
