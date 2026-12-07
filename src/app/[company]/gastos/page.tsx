@@ -1,11 +1,7 @@
-import {
-  UserFilter,
-  UserSelect,
-  selectedUser,
-  userName,
-} from "@/shared/ui/user-filter";
+import { UserSelect, selectedUser, userName } from "@/shared/ui/user-filter";
 import { Pagination, pageNumber } from "@/shared/ui/pagination";
 import { requireActor } from "@/modules/identity/service";
+import { supplierOptions } from "@/modules/suppliers/service";
 import { listExpenses } from "@/modules/expenses/service";
 import { companyUsers, companyOverview } from "@/modules/companies/service";
 import { accountOptions } from "@/modules/accounts/service";
@@ -21,7 +17,7 @@ import { can } from "@/shared/permissions";
 import { decimal, money } from "@/shared/money";
 import { localDate } from "@/shared/dates";
 import { PageHeading, Panel, Empty } from "@/shared/ui/page";
-import { Notice } from "@/shared/ui/forms";
+import { Notice, Field, Select } from "@/shared/ui/forms";
 import { Button } from "@/shared/ui/button";
 import Link from "next/link";
 export default async function Expenses({
@@ -34,6 +30,8 @@ export default async function Expenses({
     page?: string;
     user?: string;
     fund?: string;
+    supplier?: string;
+    status?: string;
   }>;
 }) {
   const { company } = await params;
@@ -44,9 +42,15 @@ export default async function Expenses({
   const simple = usesSimpleFinance(company);
   const fund = simple ? selectedFund(query.fund) : "";
   const user = selectedUser(query.user, users);
+  const suppliers = await supplierOptions(actor.id, company);
+  const supplier = suppliers.some((s) => s.id === query.supplier)
+    ? query.supplier!
+    : "";
+  const status =
+    query.status === "pending" || query.status === "paid" ? query.status : "";
   const [{ ctx }, expenses, concepts, { message }] = await Promise.all([
     companyOverview(actor.id, company),
-    listExpenses(actor.id, company, page, user, fund),
+    listExpenses(actor.id, company, page, user, fund, supplier, status),
     expenseConceptOptions(actor.id, company),
     searchParams,
   ]);
@@ -78,24 +82,38 @@ export default async function Expenses({
                 timezone={ctx.timezone}
                 accounts={accounts}
                 concepts={concepts}
+                suppliers={suppliers}
               />
             </div>
           </details>
         </Panel>
       ) : null}
-      {simple ? (
-        <form className="toolbar">
-          {ctx.role === "OWNER" ? (
-            <UserSelect users={users} value={user} />
-          ) : null}
+      <form className="toolbar">
+        {ctx.role === "OWNER" ? (
+          <UserSelect users={users} value={user} />
+        ) : null}
+        {simple ? (
           <FundFilterSelect label="Filtrar por origen" value={fund} />
-          <Button variant="outline">Filtrar</Button>
-        </form>
-      ) : ctx.role === "OWNER" ? (
-        <UserFilter users={users} value={user} />
-      ) : (
-        <p className="subtitle mb-4">Tus gastos registrados</p>
-      )}
+        ) : null}
+        <Field label="Filtrar por proveedor">
+          <Select name="supplier" defaultValue={supplier}>
+            <option value="">Todos los proveedores</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Filtrar por pago">
+          <Select name="status" defaultValue={status}>
+            <option value="">Todos los estados</option>
+            <option value="pending">Pendiente de pago</option>
+            <option value="paid">Pagado</option>
+          </Select>
+        </Field>
+        <Button variant="outline">Filtrar</Button>
+      </form>
       <Panel
         title={`Historial · ${expenses.length}${expenses.length === 200 ? " (más recientes)" : ""}`}
       >
@@ -109,7 +127,9 @@ export default async function Expenses({
                 </h3>
                 <p className="record-note">
                   {e.category} · {localDate(e.spent_at, ctx.timezone)} ·{" "}
-                  {simple ? (
+                  {!e.paid ? (
+                    "Pendiente de pago"
+                  ) : simple ? (
                     <>
                       Responsable: {e.responsible} · Origen:{" "}
                       {fundLabel(e.origin)}
@@ -121,6 +141,14 @@ export default async function Expenses({
                       · {e.account?.name ?? "Sin cuenta asignada"}
                     </>
                   )}{" "}
+                  · Proveedor: {e.supplier?.name ?? "Sin proveedor"}
+                  {e.paid ? " · Pagado" : ""}
+                  {e.paid && e.paid_at
+                    ? ` · Pago: ${localDate(e.paid_at, ctx.timezone)}`
+                    : ""}
+                  {e.due_date
+                    ? ` · Vence: ${e.due_date.toISOString().slice(0, 10)}`
+                    : ""}
                   · Registrado por: {userName(users, e.created_by)}
                 </p>
               </div>
@@ -176,6 +204,7 @@ export default async function Expenses({
                   expense={e}
                   accounts={accounts}
                   concepts={concepts}
+                  suppliers={suppliers}
                 />
               ) : (
                 <p>Responsable: {e.responsible}</p>
@@ -191,6 +220,8 @@ export default async function Expenses({
         page={page}
         hasMore={expenses.length === 200}
         user={user}
+        supplier={supplier}
+        status={status}
         fund={fund}
       />
     </>

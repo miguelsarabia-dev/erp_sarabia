@@ -9,6 +9,7 @@ Usar proyectos separados para pruebas/vistas previas y producción. No conectar 
 3. Configurar Auth con registro público deshabilitado, correo/contraseña, confirmación de correo y SMTP para entrega real. Configurar Site URL y redirect URLs para el dominio de cada entorno y `/auth/callback`.
 
    Para producción, `NEXT_PUBLIC_APP_URL` y **Auth → URL Configuration → Site URL** deben usar el mismo origen público. Agregar ese origen con `/auth/callback**` a **Redirect URLs**; `next` lleva un token distinto en cada invitación. Si la URL no está permitida, Supabase puede ignorar `redirectTo` y enviar al usuario a Site URL. Los enlaces de correo son de un solo uso: después de `otp_expired`, generar uno nuevo. Esperar cuando Supabase devuelva `over_email_send_rate_limit` antes de reenviar.
+
 4. Preferir estas plantillas de enlace para que los tokens se intercambien en servidor y las cookies funcionen en un navegador nuevo. El proyecto puede requerir SMTP propio para editarlas. La aplicación también admite los fragmentos de sesión de las plantillas predeterminadas desde el login: retira los tokens de la URL, establece las cookies y verifica el usuario contra Auth antes de navegar.
 
    - Invitación: `<a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=invite">Aceptar invitación</a>`
@@ -64,7 +65,6 @@ Si falla una versión de aplicación, volver al despliegue anterior compatible. 
 
 Supervisar errores de acciones, fallos de Auth/SMTP, tiempos de consulta, conexiones de Supavisor y fallos de migración. Los mensajes al usuario no exponen SQL ni secretos. La auditoría identifica actor, empresa, entidad y acción. Antes de aumentar concurrencia, medir esperas del pool e índices de las políticas; no deshabilitar RLS para resolver rendimiento.
 
-
 ### Activar el registro simplificado de Nueces Delitte
 
 Aplica las migraciones con `npm run db:deploy` usando la conexión administrativa `DIRECT_URL` y despliega la aplicación con el cliente Prisma regenerado. Coordina ambos pasos porque la migración `202611140001_simple_finance` exige la nueva clasificación en las altas de Nueces Delitte. Después, Miguel puede vincular a Laura desde **Configuración** para clasificar sus movimientos históricos.
@@ -82,3 +82,11 @@ Configura `AUTH_MODE=supabase` en el servidor de la aplicación, incluido el ent
 La migración `20261119010627_expense_catalog_items` es aditiva: agrega `expense_concept`, `expense_item` y el indicador `expense.itemized`, inicialmente falso para todos los gastos existentes. No reclasifica registros ni inventa cantidades históricas. Carga los cinco conceptos iniciales únicamente para la empresa existente `nueces-delitte`, atribuidos a su titular. Las demás empresas pueden crear su propio catálogo desde Gastos.
 
 Aplicar con `npm run db:deploy` y regenerar el cliente Prisma antes de usar la nueva versión. Las nuevas tablas tienen FORCE RLS; el catálogo se comparte entre miembros de una empresa, mientras los renglones heredan la visibilidad y los permisos de su gasto. No se concede acceso a la Data API. Los importes de los renglones y su suma se comprueban al guardar la transacción. La versión anterior de la aplicación sigue siendo compatible con la migración; el desglose requiere la versión nueva.
+
+### Proveedores y cuentas por pagar
+
+La migración aditiva `202612070001_suppliers_payables` crea `supplier` con FORCE RLS y catálogo por empresa; agrega al gasto proveedor, estado de pago, fecha de liquidación y vencimiento. El vínculo usa una FK compuesta para impedir relaciones entre empresas. La identidad del proveedor es inmutable. No se otorgan permisos a los roles de la Data API.
+
+Aplicar con `npm run db:deploy` y desplegar después con el cliente Prisma regenerado. Los gastos existentes mantienen `paid=true`, sin asignar proveedor ni inventar fechas de pago; los reportes siguen usando su fecha original cuando no tienen fecha de pago explícita. La versión anterior continúa funcionando con esta migración.
+
+Los pendientes requieren proveedor y no pueden contener cuenta, origen de dinero ni fecha de pago. Al liquidar se exige origen disponible, se bloquea el gasto durante la transacción y se audita la operación. El corte semanal reconoce el egreso en la fecha de liquidación y los saldos excluyen pendientes. La vista de cuentas por pagar usa gastos activos y respeta los permisos de Gastos. Esta versión registra pagos completos; para corregir estado, importe, proveedor o vencimiento se usa la corrección auditada del gasto. Los cortes de Mano de obra conservan su flujo protegido.

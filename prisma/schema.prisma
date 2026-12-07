@@ -70,6 +70,7 @@ model Company {
   payment_methods PaymentMethod[]
   payments    Payment[]
   reversals   PaymentReversal[]
+  suppliers   Supplier[]
   expenses    Expense[]
   expense_concepts ExpenseConcept[]
   audits      AuditEvent[]
@@ -249,6 +250,27 @@ model PaymentReversal {
   @@map("payment_reversal")
 }
 
+model Supplier {
+  id String @id @default(uuid()) @db.Uuid
+  company_id String @db.Uuid
+  name String
+  category String @default("")
+  contact String @default("")
+  email String @default("")
+  phone String @default("")
+  tax_id String @default("")
+  address String @default("")
+  notes String @default("")
+  active Boolean @default(true)
+  created_by String @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  company Company @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  expenses Expense[]
+  @@unique([company_id, id])
+  @@index([company_id, active, name])
+  @@map("supplier")
+}
+
 model Expense {
   id              String   @id @default(uuid()) @db.Uuid
   company_id      String   @db.Uuid
@@ -265,6 +287,11 @@ model Expense {
   created_by      String   @db.Uuid
   created_at      DateTime @default(now()) @db.Timestamptz(3)
   company         Company  @relation(fields: [company_id], references: [id], onDelete: Restrict)
+  supplier_id     String? @db.Uuid
+  supplier        Supplier? @relation(fields: [company_id, supplier_id], references: [company_id, id], onDelete: Restrict)
+  paid            Boolean @default(true)
+  paid_at         DateTime? @db.Timestamptz(3)
+  due_date        DateTime? @db.Date
   labor_payment   LaborPayment?
   itemized        Boolean @default(false)
   items           ExpenseItem[]
@@ -272,6 +299,8 @@ model Expense {
   @@index([company_id, created_by], map: "expense_company_created_by_idx")
   @@index([company_id, spent_at])
   @@index([company_id, account_id], map: "expense_account_idx")
+  @@index([company_id, supplier_id])
+  @@index([company_id, active, paid, due_date])
   @@map("expense")
 }
 

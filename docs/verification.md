@@ -62,3 +62,11 @@ La verificación adicional con Supabase real confirmó que ambos correos siguen 
 - Las trece migraciones se aplican correctamente sobre PostgreSQL vacío. La prueba con datos históricos conserva los gastos anteriores sin inferir su desglose y carga los cinco conceptos iniciales. La restauración física conserva 63 eventos de auditoría y RLS deniega el acceso sin contexto.
 - Chromium con PostgreSQL real y Auth HTTP simulado recorre el alta de conceptos, error por duplicado sin perder la captura, compra mixta, edición desde móvil y aislamiento entre empresas. Se revisaron capturas de escritorio y móvil de 390 px, sin desbordamiento horizontal de la página.
 - TypeScript, ESLint y compilación de producción con Next.js 16.4.6 pasan. Los gastos de Mano de obra siguen protegidos y sus cortes continúan funcionando en el recorrido completo.
+
+## Proveedores y cuentas por pagar — 7 de diciembre de 2026
+
+- Catálogo por empresa con nombre, tipo, contacto, correo, teléfono, RFC, dirección, notas y desactivación. Se conserva identidad inmutable, FORCE RLS y ausencia de acceso desde los roles de la Data API.
+- Gastos con proveedor, estado pagado/pendiente, fecha de pago y vencimiento. Los pendientes no mueven cuentas ni aparecen como egresos del corte semanal. Liquidar actualiza el gasto original y conserva su desglose, con bloqueo de fila y auditoría; un reintento no duplica el egreso.
+- `npm test`: 79 casos locales pasan; 20 pruebas de servicios requieren PostgreSQL nativo. `npm run test:postgres`: 55 pruebas pasan, con las 14 migraciones en una base vacía y restauración de 74 eventos de auditoría; RLS sigue denegando acceso sin contexto.
+- TypeScript y ESLint pasan. El recorrido Chromium con Auth simulado y PostgreSQL real pasa: alta de proveedor, compra pendiente, filtros, vencimiento, saldo por proveedor, pago completo y aislamiento entre empresas. Incluye escritorio y móvil de 390 px sin desbordamiento horizontal de página.
+- Los reportes conservan el tratamiento de los gastos históricos sin fecha de pago explícita. La versión maneja liquidaciones completas, sin abonos parciales; los cortes de Mano de obra mantienen su flujo existente.

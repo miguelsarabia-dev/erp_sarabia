@@ -54,6 +54,12 @@ export default async function Dashboard({
       Icon: ArrowDownLeft,
     },
     {
+      label: "Por pagar",
+      value: data.payable,
+      caption: "Gastos pendientes al cierre del periodo",
+      Icon: ArrowUpRight,
+    },
+    {
       label: "Gastos",
       value: data.spent,
       caption: "Gastos activos del periodo",

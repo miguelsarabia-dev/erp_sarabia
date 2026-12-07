@@ -2217,3 +2217,352 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
     });
   },
 );
+
+describe("proveedores y cuentas por pagar: seguridad", () => {
+  const supplier = "e1000000-0000-4000-8000-000000000001";
+  const pending = "e2000000-0000-4000-8000-000000000001";
+  it("comparte el catálogo dentro de la empresa y conserva el aislamiento de los gastos", async () => {
+    await scoped(ids.finance, ids.a, () =>
+      query(
+        "INSERT INTO supplier(id,company_id,name,category,created_by) VALUES($1,$2,'Proveedor de nuez','Nuez',$3)",
+        [supplier, ids.a, ids.finance],
+      ),
+    );
+    expect(
+      (
+        await scoped(ids.sales, ids.a, () =>
+          query("SELECT id FROM supplier WHERE id=$1", [supplier]),
+        )
+      ).rows,
+    ).toHaveLength(1);
+    expect(
+      (
+        await scoped(ids.owner, ids.b, () =>
+          query("SELECT id FROM supplier WHERE id=$1", [supplier]),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await scoped("e9000000-0000-4000-8000-000000000001", ids.a, () =>
+          query("SELECT id FROM supplier"),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await expect(
+      scoped(ids.viewer, ids.a, () =>
+        query(
+          "INSERT INTO supplier(company_id,name,created_by) VALUES($1,'No autorizado',$2)",
+          [ids.a, ids.viewer],
+        ),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.viewer, ids.a, () =>
+        query("UPDATE supplier SET name='No autorizado' WHERE id=$1", [
+          supplier,
+        ]),
+      ),
+    ).resolves.toMatchObject({ rows: [] });
+    await scoped(ids.finance, ids.a, () =>
+      query(
+        "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,supplier_id,paid,due_date) VALUES($1,$2,'Compra pendiente','Materia prima',12000,now(),'Laura',$3,$4,false,'2033-01-10')",
+        [pending, ids.a, ids.finance, supplier],
+      ),
+    );
+    expect(
+      (
+        await scoped(ids.owner, ids.a, () =>
+          query(
+            "SELECT paid,account_id,fund_location,paid_at FROM expense WHERE id=$1",
+            [pending],
+          ),
+        )
+      ).rows,
+    ).toEqual([
+      { paid: false, account_id: null, fund_location: null, paid_at: null },
+    ]);
+    expect(
+      (
+        await scoped(ids.sales, ids.a, () =>
+          query("SELECT id FROM expense WHERE id=$1", [pending]),
+        )
+      ).rows,
+    ).toHaveLength(0);
+    await expect(
+      scoped(ids.owner, ids.b, () =>
+        query(
+          "INSERT INTO expense(id,company_id,concept,category,amount_cents,spent_at,responsible,created_by,supplier_id,paid) VALUES(gen_random_uuid(),$1,'Cruce','Otros',100,now(),'Miguel',$2,$3,false)",
+          [ids.b, ids.owner, supplier],
+        ),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query("UPDATE expense SET paid=true WHERE id=$1", [pending]),
+      ),
+    ).rejects.toThrow("source required");
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query("UPDATE expense SET account_id=$1 WHERE id=$2", [
+          cashAccountId,
+          pending,
+        ]),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query("UPDATE supplier SET created_by=$1 WHERE id=$2", [
+          ids.owner,
+          supplier,
+        ]),
+      ),
+    ).rejects.toThrow("Immutable identity");
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query("UPDATE supplier SET company_id=$1 WHERE id=$2", [
+          ids.b,
+          supplier,
+        ]),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      scoped(ids.finance, ids.a, () =>
+        query("UPDATE expense SET supplier_id=NULL WHERE id=$1", [pending]),
+      ),
+    ).rejects.toThrow();
+    const api = await query<{ allowed: boolean }>(
+      "SELECT has_table_privilege(role,'public.supplier','SELECT,INSERT,UPDATE') allowed FROM unnest(ARRAY['anon','authenticated']) role",
+    );
+    expect(api.rows.every((row) => !row.allowed)).toBe(true);
+    expect(
+      (
+        await query<{ relforcerowsecurity: boolean }>(
+          "SELECT relforcerowsecurity FROM pg_class WHERE oid='public.supplier'::regclass",
+        )
+      ).rows[0].relforcerowsecurity,
+    ).toBe(true);
+  });
+});
+
+describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
+  "proveedores y cuentas por pagar con Prisma",
+  () => {
+    it("registra, filtra y liquida una factura sin duplicar egresos y concilia fechas, saldos y auditoría", async () => {
+      const { saveSupplier, supplierOptions, listSuppliers } =
+        await import("@/modules/suppliers/service");
+      const { saveExpenseEntry, settleExpense, payableOverview, listExpenses } =
+        await import("@/modules/expenses/service");
+      const { saveExpenseConcept } =
+        await import("@/modules/expenses/concepts");
+      const { accountOverview } = await import("@/modules/accounts/service");
+      const { dashboard } = await import("@/modules/dashboard/service");
+      const { weeklyReport } = await import("@/modules/reports/service");
+      const company = "e3000000-0000-4000-8000-000000000001";
+      const slug = "payables-test";
+      await query(
+        "INSERT INTO company(id,name,slug) VALUES($1,'Prueba proveedores',$2)",
+        [company, slug],
+      );
+      for (const [actor, role] of [
+        [ids.owner, "OWNER"],
+        [ids.finance, "FINANCE"],
+        [ids.sales, "SALES"],
+        [ids.viewer, "VIEWER"],
+      ])
+        await query(
+          'INSERT INTO membership(id,company_id,user_id,role) VALUES(gen_random_uuid(),$1,$2,$3::"Role")',
+          [company, actor, role],
+        );
+      const account = (
+        await query<{ id: string }>(
+          "SELECT id FROM financial_account WHERE code=$1",
+          [`cash-company:${company}`],
+        )
+      ).rows[0].id;
+      const supplier = await saveSupplier(ids.finance, slug, {
+        name: "Empaques del Norte",
+        category: "Empaques",
+        contact: "Ana",
+        phone: "6141234567",
+        tax_id: "AAA010101AAA",
+      });
+      expect(await listSuppliers(ids.sales, slug, "empaques")).toHaveLength(1);
+      expect(await supplierOptions(ids.viewer, slug)).toMatchObject([
+        { id: supplier.id },
+      ]);
+      expect(await supplierOptions(ids.owner, "otra")).not.toContainEqual(
+        expect.objectContaining({ id: supplier.id }),
+      );
+      await expect(
+        saveSupplier(ids.viewer, slug, { name: "Bloqueado" }),
+      ).rejects.toThrow("permiso");
+      await expect(
+        saveSupplier(ids.owner, slug, { name: " empaques del norte " }),
+      ).rejects.toThrow();
+      const concept = await saveExpenseConcept(ids.finance, slug, {
+        name: "Caja",
+        category: "Empaque",
+        unit: "pieza",
+      });
+      const data = {
+        items: [{ concept_id: concept.id, quantity: "3", price: "40" }],
+        spent_at: "2033-01-03T12:00",
+        responsible: "Laura",
+        supplier_id: supplier.id,
+        paid: false,
+        due_date: "2033-01-10",
+      };
+      await expect(
+        saveExpenseEntry(ids.finance, slug, { ...data, supplier_id: "" }),
+      ).rejects.toThrow("proveedor");
+      const expense = await saveExpenseEntry(ids.finance, slug, data);
+      expect(expense).toMatchObject({
+        paid: false,
+        amount_cents: 12000n,
+        account_id: null,
+        fund_location: null,
+        paid_at: null,
+      });
+      const balance = async () =>
+        (await accountOverview(ids.owner, slug)).accounts.find(
+          (a) => a.id === account,
+        )!.balance;
+      expect(await balance()).toBe(0n);
+      expect((await payableOverview(ids.owner, slug, supplier.id)).total).toBe(
+        12000n,
+      );
+      expect((await payableOverview(ids.sales, slug)).total).toBe(0n);
+      expect(
+        (await dashboard(ids.owner, slug, "2033-01-01", "2033-01-05")).payable,
+      ).toBe(12000n);
+      expect(
+        (await weeklyReport(ids.owner, slug, "2033-01-03")).total.expenses,
+      ).toBe(0n);
+      expect(
+        await listExpenses(ids.owner, slug, 1, "", "", supplier.id, "pending"),
+      ).toHaveLength(1);
+      await expect(
+        settleExpense(ids.sales, slug, {
+          id: expense.id,
+          paid_at: "2033-01-11T12:00",
+          account_id: account,
+        }),
+      ).rejects.toThrow();
+      await expect(
+        settleExpense(ids.finance, slug, {
+          id: expense.id,
+          paid_at: "2033-01-11T12:00",
+        }),
+      ).rejects.toThrow();
+      await expect(
+        settleExpense(ids.finance, slug, {
+          id: expense.id,
+          paid_at: "2033-01-01T12:00",
+          account_id: account,
+        }),
+      ).rejects.toThrow("anterior");
+      const paid = await settleExpense(ids.finance, slug, {
+        id: expense.id,
+        paid_at: "2033-01-11T12:00",
+        account_id: account,
+      });
+      expect(paid).toMatchObject({
+        paid: true,
+        account_id: account,
+        supplier_id: supplier.id,
+      });
+      expect(await balance()).toBe(-12000n);
+      expect((await payableOverview(ids.owner, slug)).total).toBe(0n);
+      expect(
+        (await dashboard(ids.owner, slug, "2033-01-01", "2033-01-05")).payable,
+      ).toBe(12000n);
+      expect(
+        (await dashboard(ids.owner, slug, "2033-01-01", "2033-01-12")).payable,
+      ).toBe(0n);
+      expect(
+        (await weeklyReport(ids.owner, slug, "2033-01-03")).total.expenses,
+      ).toBe(0n);
+      expect(
+        (await weeklyReport(ids.owner, slug, "2033-01-10")).total.expenses,
+      ).toBe(12000n);
+      await expect(
+        settleExpense(ids.finance, slug, {
+          id: expense.id,
+          paid_at: "2033-01-11T12:00",
+          account_id: account,
+        }),
+      ).rejects.toThrow("ya está pagado");
+      expect(await balance()).toBe(-12000n);
+      expect(
+        (
+          await scoped(ids.owner, company, () =>
+            query(
+              "SELECT id FROM audit_event WHERE entity_id=$1 AND action='expense.paid'",
+              [expense.id],
+            ),
+          )
+        ).rows,
+      ).toHaveLength(1);
+      await saveSupplier(ids.finance, slug, {
+        id: supplier.id,
+        name: supplier.name,
+        active: false,
+      });
+      await expect(saveExpenseEntry(ids.finance, slug, data)).rejects.toThrow(
+        "activo",
+      );
+      // Existing links remain correctable even after the supplier is deactivated.
+      await saveExpenseEntry(ids.finance, slug, {
+        ...data,
+        id: expense.id,
+        paid: true,
+        paid_at: "2033-01-11T12:00",
+        account_id: account,
+      });
+      expect(await balance()).toBe(-12000n);
+    });
+    it("permite pendientes sin origen y exige clasificar su pago en Nueces Delitte", async () => {
+      const { saveSupplier } = await import("@/modules/suppliers/service");
+      const { saveExpense, settleExpense, payableOverview } =
+        await import("@/modules/expenses/service");
+      const supplier = await saveSupplier(simpleOwner, "nueces-delitte", {
+        name: "Nuez a crédito",
+        category: "Nuez",
+      });
+      const expense = await saveExpense(simpleOwner, "nueces-delitte", {
+        supplier_id: supplier.id,
+        concept: "Nuez pendiente",
+        category: "Materia prima",
+        amount: "150",
+        spent_at: "2033-02-01T12:00",
+        responsible: "Miguel",
+        paid: false,
+      });
+      expect(
+        (await payableOverview(simpleOwner, "nueces-delitte", supplier.id))
+          .total,
+      ).toBe(15000n);
+      await expect(
+        settleExpense(simpleOwner, "nueces-delitte", {
+          id: expense.id,
+          paid_at: "2033-02-02T12:00",
+        }),
+      ).rejects.toThrow();
+      const record = await settleExpense(simpleOwner, "nueces-delitte", {
+        id: expense.id,
+        paid_at: "2033-02-02T12:00",
+        fund_location: "OWNER_BANK",
+      });
+      expect(record).toMatchObject({
+        paid: true,
+        fund_location: "OWNER_BANK",
+        account_id: null,
+      });
+      expect(
+        (await payableOverview(simpleOwner, "nueces-delitte", supplier.id))
+          .total,
+      ).toBe(0n);
+    });
+  },
+);

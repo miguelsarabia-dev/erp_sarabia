@@ -43,6 +43,15 @@ export function dashboard(
     const allPayments = await tx.$queryRaw<
       { order_id: string; amount_cents: bigint }[]
     >`SELECT id AS order_id, erp_private.order_paid_at(id,${to}::timestamptz) AS amount_cents FROM sales_order`;
+    const pending = await tx.expense.aggregate({
+      where: {
+        active: true,
+        spent_at: { lt: to },
+        ...(user ? { created_by: user } : {}),
+        OR: [{ paid: false }, { paid_at: { gte: to } }],
+      },
+      _sum: { amount_cents: true },
+    });
     const sales = orders.reduce((a, o) => a + o.total_cents, 0n);
     const collected = payments.reduce((a, p) => a + p.amount_cents, 0n);
     const spent = expenses.reduce((a, e) => a + e.amount_cents, 0n);
@@ -55,6 +64,7 @@ export function dashboard(
       sales,
       collected,
       spent,
+      payable: pending._sum.amount_cents ?? 0n,
       receivable: allOrders.reduce((a, o) => a + o.total_cents, 0n) - paid,
       count: orders.length,
       recentExpenses: expenses.slice(0, 5),

@@ -50,10 +50,18 @@ export function weeklyReport(
       },
     });
     const expenses = await tx.expense.findMany({
-      where: { spent_at: { gte: from, lt: to }, active: true },
+      where: {
+        active: true,
+        paid: true,
+        OR: [
+          { paid_at: { gte: from, lt: to } },
+          { paid_at: null, spent_at: { gte: from, lt: to } },
+        ],
+      },
       select: {
         amount_cents: true,
         spent_at: true,
+        paid_at: true,
         fund_location: true,
         account_id: true,
         category: true,
@@ -71,7 +79,11 @@ export function weeklyReport(
       ...expenses.map((expense) => ({
         kind: "expense" as const,
         amount: expense.amount_cents,
-        day: formatInTimeZone(expense.spent_at, ctx.timezone, "yyyy-MM-dd"),
+        day: formatInTimeZone(
+          expense.paid_at ?? expense.spent_at,
+          ctx.timezone,
+          "yyyy-MM-dd",
+        ),
         location: movementFundLocation(expense, history),
         category: expense.category,
         categoryParts: expense.items.length
