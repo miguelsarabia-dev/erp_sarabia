@@ -12,6 +12,7 @@ import { Submit } from "@/shared/ui/submit";
 import { FundSelect } from "@/modules/funds/fields";
 import { fundLabel, usesSimpleFinance } from "@/modules/funds/locations";
 import { ExpenseEditor } from "./editor";
+import { ExpensePaymentFields } from "./payment-fields";
 import type { ExpenseConceptOption } from "./domain";
 export function ExpenseForm({
   slug,
@@ -19,11 +20,13 @@ export function ExpenseForm({
   expense,
   accounts,
   concepts,
+  suppliers,
 }: {
   slug: string;
   timezone: string;
   expense?: Expense & { origin: FundLocation | null; items: ExpenseItem[] };
   concepts: ExpenseConceptOption[];
+  suppliers: { id: string; name: string; active: boolean }[];
   accounts: { id: string; name: string; type: string; active: boolean }[];
 }) {
   const simple = usesSimpleFinance(slug);
@@ -73,6 +76,29 @@ export function ExpenseForm({
             </Field>
           </>
         ) : null}
+        <Field label="Proveedor">
+          <Select name="supplier_id" defaultValue={expense?.supplier_id ?? ""}>
+            <option value="">Sin proveedor</option>
+            {suppliers
+              .filter((s) => s.active || s.id === expense?.supplier_id)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {s.active ? "" : " (inactivo)"}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        <Field
+          label="Fecha de vencimiento"
+          hint="Opcional, para dar seguimiento a cuentas por pagar."
+        >
+          <Input
+            type="date"
+            name="due_date"
+            defaultValue={expense?.due_date?.toISOString().slice(0, 10) ?? ""}
+          />
+        </Field>
         <Field label={`Fecha y hora · ${timezone}`}>
           <Input
             name="spent_at"
@@ -105,50 +131,66 @@ export function ExpenseForm({
             ))}
           </Select>
         </Field>
-        {simple ? (
-          <FundSelect
-            label="Origen del dinero"
-            value={expense?.fund_location ?? ""}
-            placeholder={
-              expense
-                ? `${fundLabel(expense.origin)} (histórico)`
-                : "Selecciona el origen del dinero"
-            }
-            required={!expense || !!expense.fund_location}
-          />
-        ) : (
-          <Field
-            label="Cuenta o efectivo de origen"
-            hint="Las compras con tarjeta de crédito incrementan su saldo pendiente de pago."
-          >
-            <Select
-              name="account_id"
-              defaultValue={expense?.account_id ?? ""}
-              required={!expense || !!expense.account_id}
+        <ExpensePaymentFields
+          paid={expense?.paid ?? true}
+          paidAt={
+            expense
+              ? localInput(
+                  expense.paid_at ??
+                    (expense.paid ? expense.spent_at : new Date()),
+                  timezone,
+                )
+              : ""
+          }
+        >
+          {simple ? (
+            <FundSelect
+              label="Origen del dinero"
+              value={expense?.fund_location ?? ""}
+              placeholder={
+                expense
+                  ? `${fundLabel(expense.origin)} (histórico)`
+                  : "Selecciona el origen del dinero"
+              }
+              required={!expense || !expense.paid || !!expense.fund_location}
+            />
+          ) : (
+            <Field
+              label="Cuenta o efectivo de origen"
+              hint="Las compras con tarjeta de crédito incrementan su saldo pendiente de pago."
             >
-              <option value="" disabled={!expense || !!expense.account_id}>
-                {expense
-                  ? "Sin cuenta (registro anterior)"
-                  : "Selecciona el origen del dinero"}
-              </option>
-              {accounts
-                .filter((a) => a.active || a.id === expense?.account_id)
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                    {a.active ? "" : " (inactiva)"}
-                  </option>
-                ))}
-            </Select>
-          </Field>
-        )}
-        {!simple && expense && !expense.account_id ? (
-          <input
-            type="hidden"
-            name="payment_type"
-            value={expense.payment_type ?? ""}
-          />
-        ) : null}
+              <Select
+                name="account_id"
+                defaultValue={expense?.account_id ?? ""}
+                required={!expense || !expense.paid || !!expense.account_id}
+              >
+                <option
+                  value=""
+                  disabled={!expense || !expense.paid || !!expense.account_id}
+                >
+                  {expense
+                    ? "Sin cuenta (registro anterior)"
+                    : "Selecciona el origen del dinero"}
+                </option>
+                {accounts
+                  .filter((a) => a.active || a.id === expense?.account_id)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                      {a.active ? "" : " (inactiva)"}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          )}
+          {!simple && expense && !expense.account_id ? (
+            <input
+              type="hidden"
+              name="payment_type"
+              value={expense.payment_type ?? ""}
+            />
+          ) : null}
+        </ExpensePaymentFields>
         <Toggle
           name="active"
           label="Incluir en gastos activos"

@@ -10,18 +10,24 @@ export function Pagination({
   query = "",
   user = "",
   fund = "",
+  supplier = "",
+  status = "",
 }: {
   page: number;
   hasMore: boolean;
   query?: string;
   user?: string;
   fund?: string;
+  supplier?: string;
+  status?: string;
 }) {
   function url(n: number) {
     const p = new URLSearchParams({ page: String(n) });
     if (query) p.set("q", query);
     if (user) p.set("user", user);
     if (fund) p.set("fund", fund);
+    if (supplier) p.set("supplier", supplier);
+    if (status) p.set("status", status);
     return `?${p}`;
   }
   return page > 1 || hasMore ? (

@@ -155,6 +155,7 @@ async function balances(tx: Tx, ctx: CompanyContext) {
       where: {
         company_id: ctx.companyId,
         active: true,
+        paid: true,
         account_id: { not: null },
       },
       _sum: { amount_cents: true },

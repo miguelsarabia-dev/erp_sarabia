@@ -22,7 +22,8 @@ import {
   reversePayment,
   savePaymentMethod,
 } from "@/modules/payments/service";
-import { saveExpenseEntry } from "@/modules/expenses/service";
+import { saveSupplier } from "@/modules/suppliers/service";
+import { saveExpenseEntry, settleExpense } from "@/modules/expenses/service";
 import { saveExpenseConcept } from "@/modules/expenses/concepts";
 import type { ExpenseConceptOption } from "@/modules/expenses/domain";
 import {
@@ -211,6 +212,7 @@ export async function expenseAction(slug: string, form: FormData) {
   return perform(`/${slug}/gastos`, (actor) =>
     saveExpenseEntry(actor, slug, {
       ...fields(form),
+      paid: str(form, "paid") === "true",
       ...(form.has("items") ? { items: JSON.parse(str(form, "items")) } : {}),
       id: str(form, "id") || undefined,
       active: form.has("active"),
@@ -357,5 +359,21 @@ export async function cancelCardPaymentAction(slug: string, form: FormData) {
       str(form, "payment_id"),
       str(form, "reason"),
     ),
+  );
+}
+
+export async function supplierAction(slug: string, form: FormData) {
+  return perform(`/${slug}/proveedores`, (actor) =>
+    saveSupplier(actor, slug, {
+      ...fields(form),
+      id: str(form, "id") || undefined,
+      active: form.has("active"),
+    }),
+  );
+}
+
+export async function settleExpenseAction(slug: string, form: FormData) {
+  return perform(`/${slug}/cuentas-por-pagar`, (actor) =>
+    settleExpense(actor, slug, fields(form)),
   );
 }

@@ -688,5 +688,136 @@ test("invitación → empresa → catálogo → pedido → cobros → gasto → 
   await expect(
     owner.getByLabel("Concepto 1", { exact: true }).locator("option"),
   ).not.toContainText(["Nuez natural mitades"]);
+  // Supplier invoice: no cash leaves until a complete payment is recorded.
+  await owner.goto("/nueces-delitte/proveedores");
+  await owner.getByText("Agregar un proveedor", { exact: true }).click();
+  await owner.getByLabel("Nombre del proveedor").fill("Nueces del Norte");
+  await owner.getByLabel("Tipo de proveedor").fill("Nuez y empaques");
+  await owner.getByLabel("Persona de contacto").fill("Ana");
+  await owner.getByLabel("RFC", { exact: true }).fill("AAA010101AAA");
+  await owner
+    .getByRole("button", { name: "Crear proveedor", exact: true })
+    .click();
+  await expect(
+    owner.getByRole("heading", { name: "Nueces del Norte", exact: true }),
+  ).toBeVisible();
+  await owner.goto("/nueces-delitte/gastos");
+  await owner.getByText("Registrar un gasto", { exact: true }).click();
+  const invoice = owner
+    .locator("section.panel")
+    .filter({
+      has: owner.getByRole("heading", { name: "Nuevo gasto", exact: true }),
+    });
+  await invoice
+    .getByLabel("Concepto 1", { exact: true })
+    .selectOption({ label: "Nuez natural mitades" });
+  await invoice.getByLabel("Cantidad 1", { exact: true }).fill("2");
+  await invoice
+    .getByLabel("Precio unitario 1 (MXN)", { exact: true })
+    .fill("150");
+  await invoice
+    .getByLabel("Proveedor", { exact: true })
+    .selectOption({ label: "Nueces del Norte" });
+  await invoice
+    .getByLabel("Responsable", { exact: true })
+    .selectOption("Miguel");
+  await invoice.locator('input[name="spent_at"]').fill("2026-12-01T12:00");
+  await invoice
+    .getByLabel("Fecha de vencimiento", { exact: true })
+    .fill("2026-12-02");
+  await invoice
+    .getByLabel("Estado del pago", { exact: true })
+    .selectOption("false");
+  await expect(
+    invoice.getByLabel("Origen del dinero", { exact: true }),
+  ).toHaveCount(0);
+  await invoice
+    .getByRole("button", { name: "Registrar gasto", exact: true })
+    .click();
+  await owner.getByLabel("Filtrar por pago").selectOption("pending");
+  await owner
+    .getByLabel("Filtrar por proveedor")
+    .selectOption({ label: "Nueces del Norte" });
+  await owner.getByRole("button", { name: "Filtrar", exact: true }).click();
+  await expect(
+    owner
+      .locator("details")
+      .filter({
+        has: owner.getByRole("heading", {
+          name: "Nuez natural mitades",
+          exact: true,
+        }),
+      })
+      .locator("summary"),
+  ).toContainText("Pendiente de pago");
+  await owner
+    .getByRole("link", { name: "Cuentas por pagar", exact: true })
+    .click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Por pagar" })
+      .getByText("$300.00", { exact: true }),
+  ).toBeVisible();
+  await expect(owner.getByRole("table")).toContainText("Nueces del Norte");
+  await owner.screenshot({
+    path: "test-results/payables-desktop.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await owner.screenshot({
+    path: "test-results/payables-mobile.png",
+    fullPage: true,
+  });
+  await owner.setViewportSize({ width: 1280, height: 900 });
+  const payable = owner
+    .locator("details")
+    .filter({
+      has: owner.getByRole("heading", {
+        name: "Nuez natural mitades",
+        exact: true,
+      }),
+    });
+  await payable.locator("summary").click();
+  await payable
+    .getByLabel("Fecha y hora de pago", { exact: true })
+    .fill("2026-12-07T12:00");
+  await payable
+    .getByLabel("Origen del dinero", { exact: true })
+    .selectOption("OWNER_BANK");
+  await payable
+    .getByRole("button", { name: "Registrar pago completo", exact: true })
+    .click();
+  await expect(
+    owner
+      .locator(".metric")
+      .filter({ hasText: "Por pagar" })
+      .getByText("$0.00", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    owner.getByText("No hay cuentas por pagar con estos filtros."),
+  ).toBeVisible();
+  await owner.goto("/nueces-delitte/gastos?status=paid");
+  const paidInvoice = owner
+    .locator("details")
+    .filter({
+      has: owner.getByRole("heading", {
+        name: "Nuez natural mitades",
+        exact: true,
+      }),
+    });
+  await expect(paidInvoice.locator("summary")).toContainText("Pagado");
+  await expect(paidInvoice.locator("summary")).toContainText(
+    "Nueces del Norte",
+  );
+  await owner.goto("/otra-empresa/proveedores");
+  await expect(
+    owner.getByRole("heading", { name: "Nueces del Norte", exact: true }),
+  ).toHaveCount(0);
   await context.close();
 });

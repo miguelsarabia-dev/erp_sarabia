@@ -87,7 +87,7 @@ También se puede ejecutar `TEST_DATABASE_URL=... npm run test:db` contra una ba
 ## Organización
 
 - `src/app`: páginas, acciones de servidor y callback de Auth; ninguna ruta consulta Prisma directamente.
-- `src/modules`: identidad, empresas, CRM, catálogo, pedidos, pagos, gastos, mano de obra, reportes y dashboard.
+- `src/modules`: identidad, empresas, CRM, catálogo, pedidos, pagos, proveedores, gastos, cuentas por pagar, mano de obra, reportes y dashboard.
 - `src/shared`: permisos, contexto transaccional, dinero, fechas y componentes compatibles con shadcn/ui.
 - `prisma`: modelo, migraciones de tablas, RLS, restricciones y funciones limitadas.
 - `tests`: dominio, seguridad, casos de uso y navegador; `scripts`: preparación y verificación.
@@ -96,7 +96,7 @@ Consulta [arquitectura y reglas](docs/architecture.md), [despliegue y recuperaci
 
 ## Alcance
 
-**Reportes → Corte semanal** consulta semanas de lunes a domingo en la zona horaria de la empresa. Presenta ventas cobradas, gastos activos y utilidad del corte (cobros menos gastos), con desglose por titular del dinero, banco/efectivo, categoría de gasto y día. La atribución usa destino de cobros y origen de gastos, independientemente del capturista o responsable. Los movimientos históricos sin clasificación forman parte del general; los cobros revertidos y gastos inactivos quedan excluidos. El reporte respeta los mismos permisos de lectura que Gastos y Pagos y muestra una indicación cuando la vista se limita a registros propios. Esta consulta no requiere tablas nuevas.
+**Reportes → Corte semanal** consulta semanas de lunes a domingo en la zona horaria de la empresa. Presenta ventas cobradas, gastos activos pagados y utilidad del corte (cobros menos gastos), con desglose por titular del dinero, banco/efectivo, categoría de gasto y día. La atribución usa destino de cobros y origen de gastos, independientemente del capturista o responsable. Los movimientos históricos sin clasificación forman parte del general; los cobros revertidos y gastos inactivos quedan excluidos. El reporte respeta los mismos permisos de lectura que Gastos y Pagos y muestra una indicación cuando la vista se limita a registros propios. Esta consulta no requiere tablas nuevas.
 
 En **Gastos**, las nuevas compras se capturan con uno o varios renglones del catálogo de conceptos de la empresa. Cada concepto tiene categoría y unidad; se pueden agregar conceptos desde la captura sin perder los valores introducidos. Cantidad × precio unitario calcula el importe por renglón y la suma determina el total en MXN. Las unidades kg, g, l y ml admiten hasta tres decimales; pieza, paquete, caja y bolsa requieren enteros. El precio admite dos decimales y los cálculos usan centavos enteros con redondeo por renglón. El historial conserva el desglose, permite correcciones auditadas y mantiene los gastos anteriores en su formato original. Los gastos de Mano de obra se siguen administrando desde sus cortes.
 
@@ -107,3 +107,7 @@ En **Mano de obra** se administran empleados sin cuenta de acceso y sus trabajos
 **Registrar pago y gasto** liquida los trabajos pendientes del empleado en el periodo y crea un único gasto de categoría Mano de obra, con la fecha real de pago y el origen del dinero seleccionado. Los trabajos pagados y su gasto quedan protegidos. Para corregirlos, anula el corte con un motivo: el gasto queda inactivo y los trabajos vuelven a pendientes. Miguel consulta toda la empresa; los demás usuarios consultan sus propios trabajos y pagos, siguiendo el acceso de Gastos. La migración `202611180001_labor` se aplica con el procedimiento habitual de despliegue.
 
 MXN, descuento fijo por pedido y envío, cantidades enteras o de hasta tres decimales, cobros manuales sin sobrepagos y reversos para corregir errores. Ingresos se derivan de pagos no revertidos. Se excluyen inventario, CFDI, impuestos, reembolsos bancarios, crédito a favor, costos y margen.
+
+En **Proveedores** se dan de alta proveedores de nuez, empaques, servicios y otros insumos, con clasificación, contacto, RFC y notas. El catálogo se comparte dentro de la empresa y permite desactivar proveedores sin perder sus gastos históricos. En **Gastos** se puede seleccionar el proveedor y capturar el estado pagado/pendiente, la fecha real del pago y un vencimiento opcional. Los pendientes requieren proveedor y no tienen origen de dinero hasta liquidarse.
+
+**Cuentas por pagar** muestra gastos pendientes activos, saldo por proveedor y vencimientos, con filtros por proveedor y usuario. Registrar pago completo liquida el gasto existente con su origen y fecha; no crea otro gasto. Esta versión maneja liquidaciones completas; no incluye abonos parciales. El corte semanal usa la fecha de pago (o la fecha original para registros históricos), y los pendientes no afectan los saldos de cuentas. El Resumen conserva gastos por fecha de registro y muestra por separado el saldo por pagar al cierre del periodo. Miguel consulta toda la empresa; los demás conservan la visibilidad de sus propios gastos.
