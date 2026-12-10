@@ -158,12 +158,14 @@ export function saveOrder(actor: string, slug: string, input: unknown) {
         data: { ...header, version: { increment: 1 } },
       });
     } else {
-      const max = await tx.order.aggregate({ _max: { number: true } });
+      const [sequence] = await tx.$queryRaw<
+        { next_number: number }[]
+      >`SELECT erp_private.next_sales_order_number(${ctx.companyId}::uuid) AS next_number`;
       record = await tx.order.create({
         data: {
           ...header,
           company_id: ctx.companyId,
-          number: (max._max.number ?? 0) + 1,
+          number: sequence.next_number,
           created_by: actor,
         },
       });

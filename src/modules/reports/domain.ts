@@ -12,6 +12,7 @@ export const moneyOwners = {
   all: "General",
   owner: "Miguel",
   laura: "Laura",
+  custody: "Custodia de distribuidor",
   unclassified: "Sin clasificar",
 } as const;
 export type MoneyOwner = Exclude<keyof typeof moneyOwners, "all">;
@@ -24,6 +25,7 @@ export function selectedOwner(value?: string): OwnerFilter {
 export function fundOwner(location: FundLocation | null): MoneyOwner {
   if (location === "OWNER_BANK" || location === "OWNER_CASH") return "owner";
   if (location === "LAURA_BANK" || location === "LAURA_CASH") return "laura";
+  if (location === "DISTRIBUTOR_CUSTODY") return "custody";
   return "unclassified";
 }
 function shift(value: string, days: number) {

@@ -2595,3 +2595,285 @@ describe.runIf(Boolean(process.env.TEST_DATABASE_URL))(
     });
   },
 );
+
+it("conserva el lote y limita las entregas de consignación al saldo y a la asignación", async () => {
+  const store = "75000000-0000-4000-8000-000000000001";
+  const lot = "75000000-0000-4000-8000-000000000002";
+  const transfer = "75000000-0000-4000-8000-000000000003";
+  await scoped(ids.owner, ids.a, async () => {
+    await query(
+      "INSERT INTO distributor(company_id,membership_id,commission_basis_points) SELECT company_id,id,1000 FROM membership WHERE company_id=$1 AND user_id=$2",
+      [ids.a, ids.sales],
+    );
+    await query(
+      "INSERT INTO retail_store(id,company_id,customer_id,distributor_id,name,default_mode,created_by) SELECT $1,company_id,$2,membership_id,'Prueba consignación','CONSIGNMENT',$3 FROM distributor WHERE company_id=$4",
+      [store, ids.customerA, ids.owner, ids.a],
+    );
+    await query(
+      "INSERT INTO inventory_lot(id,company_id,product_id,code,expires_on) VALUES($1,$2,$3,'PRUEBA-CONSIG','2027-07-01')",
+      [lot, ids.a, ids.product],
+    );
+    await query(
+      "INSERT INTO inventory_receipt(id,company_id,lot_id,quantity_milli,origin,received_on,created_by) VALUES(gen_random_uuid(),$1,$2,5000,'PRODUCTION','2027-06-01',$3)",
+      [ids.a, lot, ids.owner],
+    );
+  });
+  const deliver = (record: string, amount: number, date: string) =>
+    scoped(ids.sales, ids.a, () =>
+      query(
+        "INSERT INTO consignment_transfer(id,company_id,store_id,lot_id,quantity_milli,delivered_on,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        [record, ids.a, store, lot, amount, date, ids.sales],
+      ),
+    );
+  await deliver(transfer, 3000, "2027-06-02");
+  await deliver(transfer, 3000, "2027-06-02");
+  await expect(
+    deliver("75000000-0000-4000-8000-000000000004", 3000, "2027-06-02"),
+  ).rejects.toThrow(/Existencias insuficientes/);
+  await expect(
+    deliver("75000000-0000-4000-8000-000000000005", 1000, "2027-08-02"),
+  ).rejects.toThrow(/Lote o cantidad inválidos/);
+  const list = () =>
+    query("SELECT lot_id FROM consignment_transfer WHERE store_id=$1", [store]);
+  expect((await scoped(ids.sales, ids.a, list)).rows).toEqual([
+    { lot_id: lot },
+  ]);
+  expect((await scoped(ids.viewer, ids.a, list)).rows).toEqual([]);
+  await scoped(ids.owner, ids.a, () =>
+    query(
+      "INSERT INTO consignment_terms(company_id,store_id,product_id,retail_cents,store_basis_points) VALUES($1,$2,$3,3000,2000)",
+      [ids.a, store, ids.product],
+    ),
+  );
+  const sale = "75000000-0000-4000-8000-000000000006";
+  const sell = () =>
+    scoped(ids.sales, ids.a, () =>
+      query(
+        "SELECT erp_private.record_consignment_sale($1,$2,$3,'2027-06-03',2000)",
+        [sale, store, lot],
+      ),
+    );
+  await sell();
+  await sell();
+  const orders = await scoped(ids.sales, ids.a, () =>
+    query("SELECT status,total_cents::text FROM sales_order WHERE id=$1", [
+      sale,
+    ]),
+  );
+  expect(orders.rows).toEqual([{ status: "CONFIRMED", total_cents: "4800" }]);
+  await expect(
+    scoped(ids.sales, ids.a, () =>
+      query(
+        "SELECT erp_private.record_consignment_sale(gen_random_uuid(),$1,$2,'2027-06-03',2000)",
+        [store, lot],
+      ),
+    ),
+  ).rejects.toThrow(/Existencias insuficientes en la sucursal/);
+  const direct = "75000000-0000-4000-8000-000000000007";
+  await scoped(ids.sales, ids.a, () =>
+    query(
+      "SELECT erp_private.record_consignment_sale($1,$2,$3,'2027-06-03',2000,true)",
+      [direct, store, lot],
+    ),
+  );
+  const directDelivery = await scoped(ids.sales, ids.a, () =>
+    query(
+      "SELECT t.mode,o.total_cents::text FROM consignment_transfer t JOIN sales_order o ON o.id=t.id WHERE t.id=$1",
+      [direct],
+    ),
+  );
+  expect(directDelivery.rows).toEqual([
+    { mode: "DIRECT", total_cents: "20000" },
+  ]);
+  await expect(
+    deliver("75000000-0000-4000-8000-000000000008", 1000, "2027-06-04"),
+  ).rejects.toThrow(/Existencias insuficientes/);
+  const retail = "75000000-0000-4000-8000-000000000009";
+  const sellthrough = (id: string, amount: number) =>
+    scoped(ids.sales, ids.a, () =>
+      query(
+        "INSERT INTO retail_sellthrough(id,company_id,store_id,lot_id,quantity_milli,sold_on,created_by) VALUES($1,$2,$3,$4,$5,'2027-06-04',$6)",
+        [id, ids.a, store, lot, amount, ids.sales],
+      ),
+    );
+  await sellthrough(retail, 1000);
+  await sellthrough(retail, 1000);
+  await expect(
+    sellthrough("75000000-0000-4000-8000-000000000010", 2000),
+  ).rejects.toThrow(/Existencias compradas insuficientes/);
+  expect(
+    (await query("SELECT id FROM sales_order WHERE id=$1", [retail])).rows,
+  ).toEqual([]);
+
+  await query("UPDATE company SET slug='nueces-delitte-fixture' WHERE id=$1", [
+    simpleCompany,
+  ]);
+  await query("UPDATE company SET slug='nueces-delitte' WHERE id=$1", [ids.a]);
+  try {
+    const receipt = "75000000-0000-4000-8000-000000000011";
+    await scoped(ids.sales, ids.a, () =>
+      query(
+        "SELECT erp_private.record_store_receipt($1,$2,'2027-06-05','DISTRIBUTOR_CUSTODY',5000,$3::uuid[],$4::bigint[])",
+        [receipt, store, [sale, direct], [3000, 2000]],
+      ),
+    );
+    const balances = () =>
+      scoped(ids.sales, ids.a, () =>
+        query("SELECT balance::text FROM erp_private.custody_balances($1)", [
+          ids.a,
+        ]),
+      );
+    expect((await balances()).rows).toEqual([{ balance: "5000" }]);
+    const reverse = (actor: string) =>
+      scoped(actor, ids.a, () =>
+        query(
+          "SELECT erp_private.reverse_store_receipt($1,'Captura incorrecta')",
+          [receipt],
+        ),
+      );
+    await expect(reverse(ids.sales)).rejects.toThrow(/Recibo no disponible/);
+    await reverse(ids.owner);
+    await reverse(ids.owner);
+    expect((await balances()).rows).toEqual([{ balance: "0" }]);
+    const entries = await query(
+      "SELECT count(*)::text AS count FROM store_receipt_application a JOIN payment_reversal r ON r.payment_id=a.payment_id WHERE a.receipt_id=$1",
+      [receipt],
+    );
+    expect(entries.rows).toEqual([{ count: "2" }]);
+    await scoped(ids.sales, ids.a, () =>
+      query(
+        "SELECT erp_private.record_store_receipt(gen_random_uuid(),$1,'2027-06-05','OWNER_CASH',10000,$2::uuid[],$3::bigint[])",
+        [store, [direct], [10000]],
+      ),
+    );
+    const commission = () =>
+      scoped(ids.sales, ids.a, () =>
+        query(
+          "SELECT generated::text,adjustments::text,paid::text FROM erp_private.distributor_commission_balances($1)",
+          [ids.a],
+        ),
+      );
+    expect((await commission()).rows).toEqual([
+      { generated: "1000", adjustments: "0", paid: "0" },
+    ]);
+    const payout = "75000000-0000-4000-8000-000000000017";
+    const pay = () =>
+      scoped(ids.owner, ids.a, () =>
+        query(
+          "SELECT erp_private.pay_distributor_commission($1,d.membership_id,500,'2027-06-06','OWNER_CASH') FROM distributor d",
+          [payout],
+        ),
+      );
+    await pay();
+    await pay();
+    expect((await commission()).rows).toEqual([
+      { generated: "1000", adjustments: "0", paid: "500" },
+    ]);
+    const returned = "75000000-0000-4000-8000-000000000016";
+    await scoped(ids.owner, ids.a, () =>
+      query(
+        "SELECT erp_private.record_commercial_return($1,$2,2000,'CREDIT',NULL,'Devolución de prueba')",
+        [returned, direct],
+      ),
+    );
+    expect((await commission()).rows).toEqual([
+      { generated: "1000", adjustments: "1000", paid: "500" },
+    ]);
+    expect(
+      (
+        await query(
+          "SELECT debt_reduction_cents::text AS debt,credit_cents::text AS credit FROM store_sale_return WHERE id=$1",
+          [returned],
+        )
+      ).rows,
+    ).toEqual([{ debt: "10000", credit: "10000" }]);
+    await scoped(ids.owner, ids.a, () =>
+      query(
+        "SELECT erp_private.apply_store_credit(gen_random_uuid(),$1,$2,1000)",
+        [returned, sale],
+      ),
+    );
+    expect(
+      (
+        await scoped(ids.sales, ids.a, () =>
+          query("SELECT erp_private.store_order_balance($1)::text AS balance", [
+            sale,
+          ]),
+        )
+      ).rows,
+    ).toEqual([{ balance: "3800" }]);
+    await scoped(ids.sales, ids.a, () =>
+      query(
+        "SELECT erp_private.record_store_receipt(gen_random_uuid(),$1,'2027-06-05','OWNER_CASH',2000,$2::uuid[],$3::bigint[])",
+        [store, [sale], [2000]],
+      ),
+    );
+    const refund = "75000000-0000-4000-8000-000000000018";
+    const refundSale = () =>
+      scoped(ids.owner, ids.a, () =>
+        query(
+          "SELECT erp_private.record_commercial_return($1,$2,1000,'REFUND','OWNER_CASH','Devolución con reembolso','AVAILABLE','2027-06-06')",
+          [refund, sale],
+        ),
+      );
+    await refundSale();
+    await refundSale();
+    expect(
+      (
+        await query(
+          "SELECT amount_cents::text AS amount FROM expense WHERE id=$1",
+          [refund],
+        )
+      ).rows,
+    ).toEqual([{ amount: "600" }]);
+    expect(
+      (
+        await query(
+          "SELECT quantity_milli::text AS quantity FROM inventory_receipt WHERE id=$1 AND lot_id=$2",
+          [refund, lot],
+        )
+      ).rows,
+    ).toEqual([{ quantity: "1000" }]);
+  } finally {
+    await query("UPDATE company SET slug='delitte' WHERE id=$1", [ids.a]);
+    await query("UPDATE company SET slug='nueces-delitte' WHERE id=$1", [
+      simpleCompany,
+    ]);
+  }
+  const adjustment = "75000000-0000-4000-8000-000000000012";
+  const movement = (record: string, kind: string, date = "2027-06-06") =>
+    scoped(ids.sales, ids.a, () =>
+      query(
+        "INSERT INTO store_inventory_adjustment(id,company_id,store_id,lot_id,mode,kind,quantity_milli,occurred_on,reason,created_by) VALUES($1,$2,$3,$4,'CONSIGNMENT',$5,1000,$7,'Prueba',$6)",
+        [record, ids.a, store, lot, kind, ids.sales, date],
+      ),
+    );
+  await movement(adjustment, "RETURN_AVAILABLE");
+  await movement(adjustment, "RETURN_AVAILABLE");
+  await expect(
+    movement("75000000-0000-4000-8000-000000000013", "LOSS"),
+  ).rejects.toThrow(/Existencias insuficientes/);
+  await deliver("75000000-0000-4000-8000-000000000014", 1000, "2027-06-07");
+  const loss = "75000000-0000-4000-8000-000000000015";
+  await movement(loss, "LOSS", "2027-06-07");
+  const resolveLoss = (actor: string) =>
+    scoped(actor, ids.a, () =>
+      query<{ order_id: string }>(
+        "SELECT erp_private.resolve_store_loss($1,2500,'Acuerdo con la sucursal') AS order_id",
+        [loss],
+      ),
+    );
+  await expect(resolveLoss(ids.sales)).rejects.toThrow(
+    /Merma de consignación no disponible/,
+  );
+  const resolved = (await resolveLoss(ids.owner)).rows[0];
+  expect((await resolveLoss(ids.owner)).rows[0]).toEqual(resolved);
+  expect(
+    (
+      await query(
+        "SELECT status,total_cents::text FROM sales_order WHERE id=$1",
+        [resolved.order_id],
+      )
+    ).rows,
+  ).toEqual([{ status: "CONFIRMED", total_cents: "2500" }]);
+});
