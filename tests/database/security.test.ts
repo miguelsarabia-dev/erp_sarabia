@@ -261,6 +261,35 @@ describe("aislamiento y políticas con credencial real de ejecución", () => {
     expect(members.rows.map((m) => m.user_id)).toContain(ids.sales);
     await query("DELETE FROM customer WHERE id=$1", [customerId]);
   });
+  it("limita a ventas con alcance propio sin cambiar el acceso del propietario", async () => {
+    await query(
+      "INSERT INTO erp_private.scoped_sales_membership SELECT company_id,id FROM membership WHERE company_id=$1 AND user_id=$2",
+      [ids.a, ids.sales],
+    );
+    try {
+      const readCustomer = () =>
+        query("SELECT id FROM customer WHERE id=$1", [ids.customerA]);
+      expect((await scoped(ids.sales, ids.a, readCustomer)).rows).toHaveLength(
+        0,
+      );
+      expect((await scoped(ids.owner, ids.a, readCustomer)).rows).toHaveLength(
+        1,
+      );
+      await expect(
+        scoped(ids.sales, ids.a, () =>
+          query(
+            "INSERT INTO sales_order(id,company_id,customer_id,number,created_by) VALUES(gen_random_uuid(),$1,$2,999,$3)",
+            [ids.a, ids.customerA, ids.sales],
+          ),
+        ),
+      ).rejects.toThrow(/row-level security/);
+    } finally {
+      await query(
+        "DELETE FROM erp_private.scoped_sales_membership WHERE company_id=$1",
+        [ids.a],
+      );
+    }
+  });
   it("deniega datos sin contexto", async () => {
     await exec("BEGIN; SET LOCAL ROLE erp_runtime");
     try {
