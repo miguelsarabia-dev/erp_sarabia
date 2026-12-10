@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { DomainError } from "@/shared/validation";
+import { actorTransaction } from "@/shared/db/context";
 import { requireActor } from "@/modules/identity/service";
 import { authClient } from "@/modules/identity/supabase";
 import {
@@ -329,6 +330,17 @@ export async function passwordAction(form: FormData) {
   const { error } = await client.auth.updateUser({ password });
   if (error)
     redirect("/login/password?message=No+se+pudo+actualizar+la+contraseña");
+  const [setup] = await actorTransaction(
+    user.id,
+    (tx) =>
+      tx.$queryRaw<
+        { completed: boolean }[]
+      >`SELECT erp_private.complete_password_setup() AS completed`,
+  );
+  if (setup.completed) {
+    await client.auth.signOut({ scope: "global" });
+    redirect("/login?message=Entra+con+tu+nueva+contraseña");
+  }
   redirect("/");
 }
 
