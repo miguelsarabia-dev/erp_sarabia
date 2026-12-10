@@ -1,0 +1,1 @@
+ALTER TYPE public."FundLocation" ADD VALUE 'DISTRIBUTOR_CUSTODY';

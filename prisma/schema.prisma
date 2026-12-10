@@ -155,6 +155,7 @@ model Order {
   id              String      @id @default(uuid()) @db.Uuid
   company_id      String      @db.Uuid
   customer_id     String      @db.Uuid
+  store_id        String?     @db.Uuid
   number          Int
   status          OrderStatus @default(DRAFT)
   delivery_status DeliveryStatus @default(PENDING)
@@ -424,6 +425,7 @@ enum FundLocation {
   OWNER_CASH
   LAURA_BANK
   LAURA_CASH
+  DISTRIBUTOR_CUSTODY
 }
 
 model FinancialAccount {

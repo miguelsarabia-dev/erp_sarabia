@@ -1,5 +1,9 @@
 import { Field, Select } from "@/shared/ui/forms";
-import { fundLocations, type FundFilter } from "./locations";
+import {
+  fundLocations,
+  standardFundLocations,
+  type FundFilter,
+} from "./locations";
 
 export function FundSelect({
   label,
@@ -18,7 +22,7 @@ export function FundSelect({
         <option value="" disabled={required}>
           {placeholder}
         </option>
-        {Object.entries(fundLocations).map(([key, name]) => (
+        {standardFundLocations.map(([key, name]) => (
           <option key={key} value={key}>
             {name}
           </option>

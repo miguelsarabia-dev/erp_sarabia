@@ -19,6 +19,7 @@ import {
 const entries = [
   ["", "Resumen", LayoutDashboard],
   ["/clientes", "Clientes", Users],
+  ["/tiendas", "Tiendas", ShoppingBag],
   ["/productos", "Productos", Package],
   ["/pedidos", "Pedidos", ShoppingBag],
   ["/pagos", "Pagos", CreditCard],

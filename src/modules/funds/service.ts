@@ -8,11 +8,18 @@ import {
   type Tx,
 } from "@/shared/db/context";
 import { DomainError, id } from "@/shared/validation";
-import { fundLocations, usesSimpleFinance, type FundFilter } from "./locations";
+import {
+  standardFundLocations,
+  usesSimpleFinance,
+  type FundFilter,
+} from "./locations";
 
 export const fundLocationInput = z
   .union(
-    [z.enum(Object.keys(fundLocations) as FundLocation[]), z.literal("")],
+    [
+      z.enum(standardFundLocations.map(([key]) => key as FundLocation)),
+      z.literal(""),
+    ],
     {
       error: "Selecciona una opción de dinero válida.",
     },

@@ -4,6 +4,32 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { DomainError } from "@/shared/validation";
 import { actorTransaction } from "@/shared/db/context";
+import {
+  createStore,
+  reassignStore,
+  saveDistributor,
+} from "@/modules/distribution/service";
+import { receiveInventory } from "@/modules/distribution/inventory";
+import {
+  deliverConsignment,
+  reportConsignmentSale,
+  reportRetailSellthrough,
+} from "@/modules/distribution/transfers";
+import { saveConsignmentTerms } from "@/modules/distribution/terms";
+import {
+  reverseStoreReceipt,
+  saveCustodyHandoff,
+  saveStoreReceipt,
+} from "@/modules/distribution/receipts";
+import {
+  recordAdjustment,
+  resolveLoss,
+} from "@/modules/distribution/adjustments";
+import {
+  saveCommercialReturn,
+  saveCreditApplication,
+} from "@/modules/distribution/returns";
+import { payCommission } from "@/modules/distribution/commissions";
 import { requireActor } from "@/modules/identity/service";
 import { authClient } from "@/modules/identity/supabase";
 import {
@@ -387,5 +413,104 @@ export async function supplierAction(slug: string, form: FormData) {
 export async function settleExpenseAction(slug: string, form: FormData) {
   return perform(`/${slug}/cuentas-por-pagar`, (actor) =>
     settleExpense(actor, slug, fields(form)),
+  );
+}
+
+export async function distributorAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas`, (actor) =>
+    saveDistributor(actor, slug, fields(form)),
+  );
+}
+export async function createStoreAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas`, (actor) =>
+    createStore(actor, slug, fields(form)),
+  );
+}
+export async function reassignStoreAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas`, (actor) =>
+    reassignStore(actor, slug, fields(form)),
+  );
+}
+
+export async function inventoryReceiptAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/almacen`, (actor) =>
+    receiveInventory(actor, slug, fields(form)),
+  );
+}
+
+export async function consignmentDeliveryAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/consignacion`, (actor) =>
+    deliverConsignment(actor, slug, fields(form)),
+  );
+}
+
+export async function consignmentTermsAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/consignacion/acuerdos`, (actor) =>
+    saveConsignmentTerms(actor, slug, fields(form)),
+  );
+}
+
+export async function consignmentSaleAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/consignacion`, (actor) =>
+    reportConsignmentSale(actor, slug, fields(form)),
+  );
+}
+
+export async function directStoreSaleAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/consignacion`, (actor) =>
+    reportConsignmentSale(actor, slug, fields(form), true),
+  );
+}
+
+export async function retailSellthroughAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/consignacion`, (actor) =>
+    reportRetailSellthrough(actor, slug, fields(form)),
+  );
+}
+
+export async function storeReceiptAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/cobros`, (actor) =>
+    saveStoreReceipt(actor, slug, form),
+  );
+}
+
+export async function custodyHandoffAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/cobros`, (actor) =>
+    saveCustodyHandoff(actor, slug, form),
+  );
+}
+
+export async function reverseStoreReceiptAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/cobros`, (actor) =>
+    reverseStoreReceipt(actor, slug, form),
+  );
+}
+
+export async function storeAdjustmentAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/movimientos`, (actor) =>
+    recordAdjustment(actor, slug, form),
+  );
+}
+
+export async function resolveStoreLossAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/movimientos`, (actor) =>
+    resolveLoss(actor, slug, form),
+  );
+}
+
+export async function commercialReturnAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/devoluciones`, (actor) =>
+    saveCommercialReturn(actor, slug, form),
+  );
+}
+export async function storeCreditAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/devoluciones`, (actor) =>
+    saveCreditApplication(actor, slug, form),
+  );
+}
+
+export async function commissionPaymentAction(slug: string, form: FormData) {
+  return perform(`/${slug}/tiendas/comisiones`, (actor) =>
+    payCommission(actor, slug, form),
   );
 }

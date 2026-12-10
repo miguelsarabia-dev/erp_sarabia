@@ -5,6 +5,7 @@ export const fundLocations = {
   OWNER_CASH: "Efectivo de Miguel",
   LAURA_BANK: "Banco de Laura",
   LAURA_CASH: "Efectivo de Laura",
+  DISTRIBUTOR_CUSTODY: "Custodia de distribuidor",
 } satisfies Record<FundLocation, string>;
 
 export type FundFilter = FundLocation | "unclassified" | "";
@@ -23,3 +24,7 @@ export function selectedFund(value?: string): FundFilter {
 export function fundLabel(value: FundLocation | null) {
   return value ? fundLocations[value] : "Sin clasificar";
 }
+
+export const standardFundLocations = Object.entries(fundLocations).filter(
+  ([key]) => key !== "DISTRIBUTOR_CUSTODY",
+);

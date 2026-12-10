@@ -146,6 +146,7 @@ async function seedDelitte(owner: string, laura: string, finance: string) {
     OWNER_CASH: owner,
     LAURA_BANK: laura,
     LAURA_CASH: laura,
+    DISTRIBUTOR_CUSTODY: owner,
   };
   const orders: OrderExample[] = [
     {
